@@ -1,0 +1,164 @@
+"""Shared pieces: config, reading the Excel knowledge base, talking to the local model servers.
+
+Uses only the Python standard library plus openpyxl (shipped in app/vendor),
+so it runs on the offline server without pip.
+"""
+import json
+import math
+import os
+import sys
+import time
+import urllib.request
+
+APP_DIR = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(APP_DIR)
+sys.path.insert(0, os.path.join(APP_DIR, "vendor"))
+
+from openpyxl import load_workbook  # noqa: E402
+
+USER_ROLE = "משתמש"
+FAULT_COLS = {
+    "id": "מזהה",
+    "category": "קטגוריה",
+    "symptom": "תסמין",
+    "phrasings": "ניסוחי משתמשים",
+    "steps": "פתרון (שלבים)",
+    "who": "מי מבצע",
+    "source": "מקור",
+    "approved": "מאושר",
+}
+TEST_COLS = {"id": "מזהה", "question": "שאלה", "expected": "תקלה צפויה (או 'אין')"}
+
+
+def load_config():
+    with open(os.path.join(APP_DIR, "config.json"), encoding="utf-8") as f:
+        cfg = json.load(f)
+    for key in ("kb_path", "index_path", "log_path"):
+        cfg[key] = os.path.join(ROOT, cfg[key])
+    # The real knowledge base (data/kb.xlsx) is kept out of git.
+    # Until it exists, fall back to the public sample that ships with the repo.
+    if not os.path.exists(cfg["kb_path"]):
+        sample = os.path.join(os.path.dirname(cfg["kb_path"]), "kb.sample.xlsx")
+        if os.path.exists(sample):
+            print("data\\kb.xlsx לא נמצא – משתמש במאגר הדוגמה kb.sample.xlsx")
+            cfg["kb_path"] = sample
+    return cfg
+
+
+def _rows(ws, cols):
+    header = [str(c.value).strip() if c.value is not None else "" for c in ws[1]]
+    missing = [name for name in cols.values() if name not in header]
+    if missing:
+        raise ValueError(f"בגיליון '{ws.title}' חסרות העמודות: {', '.join(missing)}")
+    pos = {key: header.index(name) for key, name in cols.items()}
+    for row in ws.iter_rows(min_row=2, values_only=True):
+        rec = {k: ("" if row[i] is None else str(row[i]).strip()) for k, i in pos.items()}
+        if rec["id"]:
+            yield rec
+
+
+def load_faults(path, only_approved=False):
+    wb = load_workbook(path, read_only=True, data_only=True)
+    faults = list(_rows(wb["תקלות"], FAULT_COLS))
+    if only_approved:
+        faults = [f for f in faults if f["approved"] == "כן"]
+    return faults
+
+
+def load_tests(path):
+    wb = load_workbook(path, read_only=True, data_only=True)
+    return list(_rows(wb["שאלות בדיקה"], TEST_COLS))
+
+
+def search_text(fault):
+    """What gets embedded for a fault: the symptom plus every way users describe it."""
+    phr = fault["phrasings"].replace(";", "\n")
+    return f"{fault['symptom']}\n{phr}"
+
+
+# ---------- model servers (llama-server, OpenAI-compatible API) ----------
+
+def _post(url, payload, timeout=180):
+    req = urllib.request.Request(
+        url, data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"}, method="POST")
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+
+def wait_for(url, name, timeout=180):
+    """Waits until a llama-server answers /health (the model may take a while to load)."""
+    start = time.time()
+    while time.time() - start < timeout:
+        try:
+            with urllib.request.urlopen(url + "/health", timeout=5) as r:
+                if r.status == 200:
+                    return True
+        except Exception:
+            pass
+        time.sleep(2)
+    raise RuntimeError(f"השרת '{name}' לא עלה בכתובת {url}. בדקי שהוא פועל.")
+
+
+def normalize(v):
+    n = math.sqrt(sum(x * x for x in v)) or 1.0
+    return [x / n for x in v]
+
+
+def embed(cfg, texts, batch=16):
+    out = []
+    for i in range(0, len(texts), batch):
+        res = _post(cfg["embed_url"] + "/v1/embeddings", {"input": texts[i:i + batch], "model": "embed"})
+        data = sorted(res["data"], key=lambda d: d["index"])
+        out.extend(normalize(d["embedding"]) for d in data)
+    return out
+
+
+def chat(cfg, system, user):
+    res = _post(cfg["chat_url"] + "/v1/chat/completions", {
+        "model": "chat",
+        "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+        "temperature": 0,
+        "max_tokens": cfg["max_tokens"],
+    })
+    return res["choices"][0]["message"]["content"].strip()
+
+
+def dot(a, b):
+    return sum(x * y for x, y in zip(a, b))
+
+
+# ---------- index ----------
+
+def build_index(cfg):
+    faults = load_faults(cfg["kb_path"], cfg["only_approved"])
+    if not faults:
+        raise ValueError("לא נמצאו תקלות במאגר (או שאין תקלות מאושרות).")
+    vectors = embed(cfg, [search_text(f) for f in faults])
+    index = {
+        "built": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "kb_mtime": os.path.getmtime(cfg["kb_path"]),
+        "only_approved": cfg["only_approved"],
+        "entries": [dict(f, vector=v) for f, v in zip(faults, vectors)],
+    }
+    with open(cfg["index_path"], "w", encoding="utf-8") as f:
+        json.dump(index, f, ensure_ascii=False)
+    return index
+
+
+def load_or_build_index(cfg):
+    path = cfg["index_path"]
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            index = json.load(f)
+        fresh = (index.get("kb_mtime") == os.path.getmtime(cfg["kb_path"])
+                 and index.get("only_approved") == cfg["only_approved"])
+        if fresh:
+            return index, False
+    return build_index(cfg), True
+
+
+def rank(index, qvec, k=3):
+    scored = [(dot(qvec, e["vector"]), e) for e in index["entries"]]
+    scored.sort(key=lambda t: t[0], reverse=True)
+    return scored[:k]

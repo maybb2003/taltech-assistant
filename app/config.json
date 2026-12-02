@@ -1,0 +1,16 @@
+{
+  "chat_url": "http://127.0.0.1:8080",
+  "embed_url": "http://127.0.0.1:8081",
+  "app_host": "0.0.0.0",
+  "app_port": 8000,
+  "kb_path": "data/kb.xlsx",
+  "index_path": "data/index.json",
+  "log_path": "data/questions_log.csv",
+  "threshold": 0.6,
+  "suggest_margin": 0.15,
+  "only_approved": false,
+  "answer_mode": "llm",
+  "max_tokens": 250,
+  "admin_message": "התקלה הזו דורשת טיפול של מנהל המערכת. פנה אליו וציין את מזהה התקלה.",
+  "no_answer_message": "לא מצאתי מידע על כך בתיעוד. פנה למנהל המערכת."
+}

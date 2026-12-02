@@ -1,0 +1,16 @@
+# Large/binary files - downloaded on an internet machine, never committed
+models/*
+bin/llama/*
+python/*
+!**/.gitkeep
+prepare/vc_redist.x64.exe
+MANIFEST-SHA256.txt
+
+# The real knowledge base and everything generated at runtime stay out of git
+data/kb.xlsx
+data/index.json
+data/questions_log.csv
+data/evaluation.csv
+
+__pycache__/
+*.pyc

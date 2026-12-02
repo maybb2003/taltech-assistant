@@ -33,7 +33,7 @@ bin/llama/      (empty) llama.cpp goes here
 models/         (empty) the two .gguf models go here
 python/         (empty) portable Python goes here
 test/           mock model server for development
-start.bat  stop.bat  evaluate.bat
+start.bat  stop.bat  evaluate.bat  run_app.bat
 ```
 
 </div>
@@ -176,6 +176,44 @@ powershell -ExecutionPolicy Bypass -File prepare\verify.ps1
 | הדף לא נפתח ממחשב לקוח | חומת האש: צריך לפתוח את פורט 8000 |
 | תשובות לא קשורות | מוסיפים ניסוחי משתמשים לתקלה, או מעלים את הסף |
 | התשובה זהה מילה במילה לשלבים במאגר | זה תקין: ההוראה למודל היא לא להוסיף שום דבר שלא מתועד |
+
+## פיתוח: מבנה הקוד
+
+| קובץ | תפקיד |
+|---|---|
+| `app/server.py` | השרת: מקבל שאלה, ומחליט אם לענות, להפנות למנהל או לחסום. כאן גם ההוראה למודל השפה (`SYSTEM_PROMPT`). |
+| `app/kb.py` | קריאת האקסל, בניית האינדקס, חיפוש התקלה הכי דומה, ופנייה לשני המודלים |
+| `app/web/index.html` | דף הצ'אט שהמשתמש רואה (HTML ו-JavaScript, בלי ספריות) |
+| `app/config.json` | ההגדרות: סף, מצב תשובה, כתובות המודלים, הודעות למשתמש |
+| `app/evaluate.py` | בדיקת הסף מול גיליון "שאלות בדיקה" |
+| `app/vendor/` | ספריית openpyxl לקריאת אקסל, מצורפת כי בשרת אין אינטרנט. אין לערוך אותה. |
+| `start.bat` | מפעיל את שני המודלים ואת העוזר |
+| `run_app.bat` | מפעיל מחדש רק את העוזר, בלי המודלים (לפיתוח) |
+| `prepare/` | הכנה במחשב עם אינטרנט ובדיקת שלמות הקבצים |
+| `test/mock_llama.py` | שרת דמה שמחליף את המודלים בבדיקות |
+
+## פיתוח: איך רואים שינויים
+
+בתחילת יום העבודה מריצים פעם אחת `start.bat`. שני חלונות המודלים (TalTech-Chat ו-TalTech-Embed) נשארים פתוחים כל היום. הטעינה שלהם היא החלק האיטי, אז אין סיבה להפעיל אותם מחדש בכל שינוי.
+
+| מה שינית | מה עושים כדי לראות את השינוי |
+|---|---|
+| `app/web/index.html` | רק מרעננים את הדפדפן (F5) |
+| `app/server.py`, `app/kb.py`, `app/config.json` | סוגרים את החלון הראשי (Ctrl+C), ומריצים `run_app.bat` |
+| מאגר התקלות (`data/kb.xlsx`) | שומרים את האקסל, ומריצים `run_app.bat`. האינדקס נבנה מחדש לבד. |
+| שאלות בדיקה או הסף | מריצים `.\evaluate.bat` מחלון PowerShell |
+
+בסוף כל שינוי שעובד, שומרים אותו בגיט:
+
+<div dir="ltr">
+
+```powershell
+git add .
+git commit -m "what changed"
+git push
+```
+
+</div>
 
 ## פיתוח: בדיקה בלי המודלים
 

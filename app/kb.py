@@ -3,6 +3,7 @@
 Uses only the Python standard library plus openpyxl (shipped in app/vendor),
 so it runs on the offline server without pip.
 """
+import difflib
 import json
 import re
 import math
@@ -75,6 +76,30 @@ def search_text(fault):
     """What gets embedded for a fault: the symptom plus every way users describe it."""
     phr = fault["phrasings"].replace(";", "\n")
     return f"{fault['symptom']}\n{phr}"
+
+
+_WORD = re.compile(r"[A-Za-z\u0590-\u05FF0-9][A-Za-z\u0590-\u05FF0-9\-\.']*")
+
+
+def vocabulary(entries):
+    """Every word that appears in the knowledge base (symptoms and user phrasings)."""
+    vocab = set()
+    for e in entries:
+        vocab.update(w.lower() for w in _WORD.findall(search_text(e)))
+    return vocab
+
+
+def fix_spelling(text, vocab, cutoff=0.8):
+    """Replaces words that are not in the knowledge base with a very close word that is
+    (for example 'אייפו' -> 'אייפון'). Short words and numbers are left alone."""
+    def repl(m):
+        w = m.group(0)
+        lw = w.lower()
+        if len(lw) < 4 or lw in vocab or any(ch.isdigit() for ch in lw):
+            return w
+        close = difflib.get_close_matches(lw, vocab, n=1, cutoff=cutoff)
+        return close[0] if close else w
+    return _WORD.sub(repl, text)
 
 
 # ---------- model servers (llama-server, OpenAI-compatible API) ----------

@@ -9,6 +9,7 @@ The Linux client can call /api/ask directly; the page is for testing.
 import csv
 import json
 import os
+import re
 import sys
 import threading
 import time
@@ -19,7 +20,34 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import kb  # noqa: E402
 
 CFG = kb.load_config()
-STATE = {"index": None}
+STATE = {"index": None, "vocab": set()}
+
+# Greetings, thanks and "who are you" are answered without searching the documentation.
+SMALL_TALK = [
+    ("help", r"מי אתה|מה אתה (?:יודע|יכול)(?: לעשות)?|מה אתה|מה את|"
+             r"איך (?:משתמשים|זה עובד|להשתמש)(?: בך| בזה| בעוזר)?|עזרה|הסבר|"
+             r"who are you|what are you|what can you do|how does (?:this|it) work|help"),
+    ("thanks", r"תודה(?: רבה)?|תנקס|thanks|thank you|thx"),
+    ("bye", r"ביי|להתראות|יום טוב|bye|goodbye"),
+    ("hello", r"היי+|הי|שלום|אהלן|הלו|בוקר טוב|צהריים טובים|ערב טוב|מה קורה|מה נשמע|מה המצב|מה שלומך|"
+              r"hi|hello|hey|good morning"),
+]
+_PUNCT = r"[\s,.!?؟:;\-–—'\"]*"
+
+
+def small_talk(question):
+    """Returns (kind, rest): kind is set when the message starts with small talk;
+    rest is whatever comes after it (a real question, or empty)."""
+    q = question.strip()
+    for kind, pattern in SMALL_TALK:
+        m = re.match(rf"^{_PUNCT}(?:{pattern})(?![\w\u0590-\u05FF\-]){_PUNCT}", q, flags=re.I)
+        if m:
+            rest = q[m.end():].strip()
+            # "שלום, אין תמונה" -> greeting + a real question; "מה קורה?" -> only a greeting
+            if kind == "hello":
+                rest = re.sub(rf"^(?:{SMALL_TALK[3][1]}){_PUNCT}", "", rest, flags=re.I).strip()
+            return kind, rest
+    return None, q
 LOCK = threading.Lock()
 
 SYSTEM_PROMPT = (
@@ -79,7 +107,14 @@ def log_question(question, best, score, outcome, searched=""):
 
 def answer(question, history=None):
     index = STATE["index"]
+    kind, rest = small_talk(question)
+    if kind and len(rest.split()) < 2:  # only small talk (maybe one stray word)
+        log_question(question, "", 0.0, "שיחה")
+        return {"answer": CFG["small_talk"][kind], "outcome": "chat", "score": None, "source": None}
+    if kind:
+        question = rest  # "שלום, אין תמונה" -> answer the actual question
     searched = standalone_question(question, history or [])
+    searched = kb.fix_spelling(searched, STATE["vocab"])
     extra = {"searched": searched} if searched != question else {}
     qvec = kb.embed(CFG, [searched])[0]
     top = kb.rank(index, qvec, k=3)
@@ -170,6 +205,7 @@ def main():
         except RuntimeError as e:
             print(f"אזהרה: {e}\nהעוזר יעלה בכל זאת, ויציג את שלבי התיעוד ישירות עד שהמודל יעלה.")
     STATE["index"], rebuilt = kb.load_or_build_index(CFG)
+    STATE["vocab"] = kb.vocabulary(STATE["index"]["entries"])
     print(("נבנה אינדקס חדש" if rebuilt else "האינדקס עדכני") + f": {len(STATE['index']['entries'])} תקלות")
     srv = ThreadingHTTPServer((CFG["app_host"], CFG["app_port"]), Handler)
     print(f"העוזר פועל: http://127.0.0.1:{CFG['app_port']}  (לעצירה: Ctrl+C)")

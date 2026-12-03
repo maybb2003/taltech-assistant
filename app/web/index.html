@@ -73,7 +73,7 @@ async function ask(q) {
     if (res.error) { wait.textContent = 'שגיאה: ' + res.error; return; }
     wait.textContent = res.answer;
     let said = res.answer;
-    if (res.outcome !== 'answered') wait.classList.add('no');
+    if (res.outcome !== 'answered' && res.outcome !== 'chat') wait.classList.add('no');
     if (res.suggestions && res.suggestions.length) {
       said += ' אולי התכוונת ל: ' + res.suggestions.map(x => x.symptom).join(' / ');
       const s = document.createElement('div');
@@ -104,10 +104,12 @@ async function ask(q) {
       sr.textContent = 'הבנתי: ' + res.searched;
       wait.appendChild(sr);
     }
-    const m = document.createElement('div');
-    m.className = 'meta';
-    m.textContent = 'ציון התאמה: ' + res.score;
-    wait.appendChild(m);
+    if (res.score !== null && res.score !== undefined) {
+      const m = document.createElement('div');
+      m.className = 'meta';
+      m.textContent = 'ציון התאמה: ' + res.score;
+      wait.appendChild(m);
+    }
   } catch (e) {
     wait.textContent = 'אין חיבור לשרת העוזר.';
   } finally {
@@ -115,6 +117,23 @@ async function ask(q) {
     document.getElementById('q').focus();
   }
 }
+
+// Welcome message with clickable examples, so a new user knows how to start.
+(function welcome() {
+  const w = add('a', 'שלום! אני העוזר של טל-טק. תאר במשפט מה קורה, ואחפש בתיעוד איך לפתור את זה.');
+  const s = document.createElement('div');
+  s.className = 'meta';
+  s.textContent = 'לדוגמה:';
+  const chips = document.createElement('div');
+  chips.className = 'chips';
+  ['אין תמונה מהטלפון', 'העכבר לא זז', 'מי אתה?'].forEach(t => {
+    const c = document.createElement('button');
+    c.type = 'button'; c.className = 'chip'; c.textContent = t;
+    c.addEventListener('click', () => ask(t));
+    chips.appendChild(c);
+  });
+  w.appendChild(s); w.appendChild(chips);
+})();
 
 document.getElementById('f').addEventListener('submit', (ev) => {
   ev.preventDefault();

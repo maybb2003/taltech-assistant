@@ -9,6 +9,7 @@ The Linux client can call /api/ask directly; the page is for testing.
 import csv
 import json
 import os
+import random
 import re
 import sys
 import threading
@@ -22,32 +23,45 @@ import kb  # noqa: E402
 CFG = kb.load_config()
 STATE = {"index": None, "vocab": set()}
 
-# Greetings, thanks and "who are you" are answered without searching the documentation.
+# Greetings, thanks and "who are you" are answered without searching.
+# Order = priority when a message has more than one ("היי, מי אתה?" -> help).
 SMALL_TALK = [
     ("help", r"מי אתה|מה אתה (?:יודע|יכול)(?: לעשות)?|מה אתה|מה את|"
              r"איך (?:משתמשים|זה עובד|להשתמש)(?: בך| בזה| בעוזר)?|עזרה|הסבר|"
              r"who are you|what are you|what can you do|how does (?:this|it) work|help"),
+    ("how_are_you", r"מה איתך|מה שלומך|מה נשמע|מה קורה|מה המצב|מה העניינים|מה הולך|איך אתה|"
+                    r"how are you|how's it going|what's up|sup"),
     ("thanks", r"תודה(?: רבה)?|תנקס|thanks|thank you|thx"),
     ("bye", r"ביי|להתראות|יום טוב|bye|goodbye"),
-    ("hello", r"היי+|הי|שלום|אהלן|הלו|בוקר טוב|צהריים טובים|ערב טוב|מה קורה|מה נשמע|מה המצב|מה שלומך|"
-              r"hi|hello|hey|good morning"),
+    ("hello", r"היי+|הי|שלום|אהלן|הלו|בוקר טוב|צהריים טובים|ערב טוב|hi|hello|hey|good morning"),
 ]
 _PUNCT = r"[\s,.!?؟:;\-–—'\"]*"
+_PRIORITY = [k for k, _ in SMALL_TALK]
 
 
 def small_talk(question):
-    """Returns (kind, rest): kind is set when the message starts with small talk;
-    rest is whatever comes after it (a real question, or empty)."""
-    q = question.strip()
-    for kind, pattern in SMALL_TALK:
-        m = re.match(rf"^{_PUNCT}(?:{pattern})(?![\w\u0590-\u05FF\-]){_PUNCT}", q, flags=re.I)
-        if m:
-            rest = q[m.end():].strip()
-            # "שלום, אין תמונה" -> greeting + a real question; "מה קורה?" -> only a greeting
-            if kind == "hello":
-                rest = re.sub(rf"^(?:{SMALL_TALK[3][1]}){_PUNCT}", "", rest, flags=re.I).strip()
-            return kind, rest
-    return None, q
+    """Peels small talk off the start of a message ("היי מה קורה, העכבר לא זז").
+    Returns (kind, rest): kind is the most important small talk found, or None;
+    rest is what is left (a real question, or empty)."""
+    q, found = question.strip(), []
+    while True:
+        for kind, pattern in SMALL_TALK:
+            m = re.match(rf"^{_PUNCT}(?:{pattern})(?![\w\u0590-\u05FF\-]){_PUNCT}", q, flags=re.I)
+            if m and m.end() > 0:
+                found.append(kind)
+                q = q[m.end():].strip()
+                break
+        else:
+            break
+    kind = min(found, key=_PRIORITY.index) if found else None
+    return kind, q
+
+
+def small_talk_reply(kind):
+    text = CFG["small_talk"][kind]
+    return random.choice(text) if isinstance(text, list) else text
+
+
 LOCK = threading.Lock()
 
 SYSTEM_PROMPT = (
@@ -55,7 +69,8 @@ SYSTEM_PROMPT = (
     "כללים:\n"
     "- ענה רק עם השלבים שמופיעים בתיעוד שלמטה, באותו סדר. אל תוסיף שלבים, רכיבים או הסברים משלך.\n"
     "- אל תציע פעולות שלא כתובות בתיעוד, ובמיוחד לא איפוס או מחיקה.\n"
-    "- תשובה קצרה, בשפה שבה נשאלה השאלה.\n\n"
+    "- תשובה קצרה, בשפה שבה נשאלה השאלה.\n"
+    "- אל תזכיר תיעוד, מאגר או מקורות. דבר ישירות אל המשתמש.\n\n"
     "תיעוד:\n"
 )
 
@@ -110,7 +125,7 @@ def answer(question, history=None):
     kind, rest = small_talk(question)
     if kind and len(rest.split()) < 2:  # only small talk (maybe one stray word)
         log_question(question, "", 0.0, "שיחה")
-        return {"answer": CFG["small_talk"][kind], "outcome": "chat", "score": None, "source": None}
+        return {"answer": small_talk_reply(kind), "outcome": "chat", "score": None, "source": None}
     if kind:
         question = rest  # "שלום, אין תמונה" -> answer the actual question
     searched = standalone_question(question, history or [])
@@ -187,7 +202,9 @@ class Handler(BaseHTTPRequestHandler):
             history = body.get("history") or []
             if not isinstance(history, list):
                 history = []
-            self._send(200, answer(q, history[-20:]))
+            res = answer(q, history[-20:])
+            res["details"] = bool(CFG.get("show_details", True))
+            self._send(200, res)
         except Exception as e:
             self._send(500, {"error": f"{type(e).__name__}: {e}"})
 

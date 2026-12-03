@@ -35,7 +35,7 @@
   <img src="/logo.png" alt="" onerror="this.remove()">
   <div>
   <h1>עוזר טל-טק</h1>
-  <p>שאלו על תקלה במערכת, בעברית או באנגלית. העוזר עונה רק לפי התיעוד.</p>
+  <p>שאלו על תקלה במערכת, בעברית או באנגלית.</p>
   </div>
 </header>
 <main>
@@ -66,7 +66,7 @@ async function ask(q) {
   const sent = history.slice(-6);
   history.push({role: 'user', text: q});
   btn.disabled = true;
-  const wait = add('a', 'מחפש בתיעוד...');
+  const wait = add('a', 'בודק...');
   try {
     const r = await fetch('/api/ask', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({question: q, history: sent})});
     const res = await r.json();
@@ -89,7 +89,7 @@ async function ask(q) {
       });
       wait.appendChild(s); wait.appendChild(chips);
     }
-    if (res.source) {
+    if (res.source && res.details) {
       const det = document.createElement('details');
       const sum = document.createElement('summary');
       sum.textContent = 'מקור: ' + res.source.id + ' – ' + res.source.symptom;
@@ -98,13 +98,13 @@ async function ask(q) {
       wait.appendChild(det);
     }
     history.push({role: 'assistant', text: said});
-    if (res.searched) {
+    if (res.searched && res.details) {
       const sr = document.createElement('div');
       sr.className = 'meta';
       sr.textContent = 'הבנתי: ' + res.searched;
       wait.appendChild(sr);
     }
-    if (res.score !== null && res.score !== undefined) {
+    if (res.details && res.score !== null && res.score !== undefined) {
       const m = document.createElement('div');
       m.className = 'meta';
       m.textContent = 'ציון התאמה: ' + res.score;
@@ -120,7 +120,7 @@ async function ask(q) {
 
 // Welcome message with clickable examples, so a new user knows how to start.
 (function welcome() {
-  const w = add('a', 'שלום! אני העוזר של טל-טק. תאר במשפט מה קורה, ואחפש בתיעוד איך לפתור את זה.');
+  const w = add('a', 'שלום! אני העוזר של טל-טק. ספר לי במשפט מה קורה, ואעזור לך לפתור את זה.');
   const s = document.createElement('div');
   s.className = 'meta';
   s.textContent = 'לדוגמה:';

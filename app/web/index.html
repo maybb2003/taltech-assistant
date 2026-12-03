@@ -25,6 +25,9 @@
   input { flex:1; padding:12px; font-size:16px; border:1px solid var(--line); border-radius:8px; }
   button { padding:0 20px; font-size:16px; border:0; border-radius:8px; background:var(--accent); color:#fff; cursor:pointer; min-height:44px; }
   button:disabled { opacity:.6; cursor:wait; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; white-space:normal; }
+  .chip { min-height:0; padding:6px 12px; font-size:14px; background:#fff; color:var(--accent); border:1px solid var(--accent); border-radius:16px; }
+  .chip:hover { background:var(--accent); color:#fff; }
 </style>
 </head>
 <body>
@@ -53,13 +56,19 @@ function add(cls, text) {
   d.scrollIntoView({behavior: 'smooth', block: 'end'});
   return d;
 }
-document.getElementById('f').addEventListener('submit', async (ev) => {
-  ev.preventDefault();
-  const input = document.getElementById('q'), btn = document.getElementById('b');
-  const q = input.value.trim();
-  if (!q) return;
+// Suggestions from the last "did you mean" answer, so a plain "yes" can follow up on them.
+let pending = [];
+const YES = /^(כן|כן כן|נכון|בדיוק|אכן|yes|yeah|yep|y|ok|אוקיי)[.!]*$/i;
+
+async function ask(q) {
+  const btn = document.getElementById('b');
   add('q', q);
-  input.value = '';
+  // A short "yes" right after a suggestion means: show that suggestion.
+  if (YES.test(q) && pending.length) {
+    if (pending.length === 1) { q = pending[0].symptom; }
+    else { add('a no', 'לאיזו מהאפשרויות התכוונת? אפשר ללחוץ על אחת מהן למעלה.'); return; }
+  }
+  pending = [];
   btn.disabled = true;
   const wait = add('a', 'מחפש בתיעוד...');
   try {
@@ -69,10 +78,19 @@ document.getElementById('f').addEventListener('submit', async (ev) => {
     wait.textContent = res.answer;
     if (res.outcome !== 'answered') wait.classList.add('no');
     if (res.suggestions && res.suggestions.length) {
+      pending = res.suggestions;
       const s = document.createElement('div');
       s.className = 'meta';
-      s.textContent = 'אולי התכוונת ל: ' + res.suggestions.map(x => x.symptom).join(' / ');
-      wait.appendChild(s);
+      s.textContent = 'אולי התכוונת ל:';
+      const chips = document.createElement('div');
+      chips.className = 'chips';
+      res.suggestions.forEach(x => {
+        const c = document.createElement('button');
+        c.type = 'button'; c.className = 'chip'; c.textContent = x.symptom;
+        c.addEventListener('click', () => { pending = []; ask(x.symptom); });
+        chips.appendChild(c);
+      });
+      wait.appendChild(s); wait.appendChild(chips);
     }
     if (res.source) {
       const det = document.createElement('details');
@@ -90,8 +108,17 @@ document.getElementById('f').addEventListener('submit', async (ev) => {
     wait.textContent = 'אין חיבור לשרת העוזר.';
   } finally {
     btn.disabled = false;
-    input.focus();
+    document.getElementById('q').focus();
   }
+}
+
+document.getElementById('f').addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  const input = document.getElementById('q');
+  const q = input.value.trim();
+  if (!q) return;
+  input.value = '';
+  ask(q);
 });
 </script>
 </body>

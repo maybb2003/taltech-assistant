@@ -243,13 +243,19 @@ def answer(question, history=None, preferred_lang=None, last_fault=None):
     doc = f"תקלה: {best['symptom']}\nפתרון:\n{best['steps']}"
     mode = CFG["answer_mode"]
     text = best["steps"]
-    if mode == "llm":
+    if lang == "en" and best.get("steps_en"):
+        # Written English steps are exact - no translation needed.
+        text, mode = best["steps_en"], "direct (english steps)"
+        source["steps"] = best["steps_en"]
+    elif mode == "llm":
         try:
             rules = SYSTEM_PROMPT
             if lang == "en":  # the language rule goes with the rules, before the documented steps
                 rules = rules.replace("\nתיעוד:\n", "- Answer in English: translate the steps faithfully, without adding anything.\n\nתיעוד:\n")
             prompt = rules + doc
             text = kb.chat(CFG, prompt, searched)
+            if lang == "en":
+                text += "\n\n(" + CFG["english"]["translated_note"] + ")"
         except Exception as e:  # model server down: still give the documented steps
             mode = f"direct (המודל לא זמין: {type(e).__name__})"
     log_question(question, best["id"], best_score, "נענתה", searched)

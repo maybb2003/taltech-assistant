@@ -30,6 +30,8 @@ FAULT_COLS = {
     "approved": "מאושר",
 }
 TEST_COLS = {"id": "מזהה", "question": "שאלה", "expected": "תקלה צפויה (או 'אין')"}
+# Columns a workbook may have but doesn't need (older workbooks still load).
+OPTIONAL_FAULT_COLS = {"steps_en": "פתרון באנגלית"}
 
 
 def load_config():
@@ -47,21 +49,24 @@ def load_config():
     return cfg
 
 
-def _rows(ws, cols):
+def _rows(ws, cols, optional=None):
     header = [str(c.value).strip() if c.value is not None else "" for c in ws[1]]
     missing = [name for name in cols.values() if name not in header]
     if missing:
         raise ValueError(f"בגיליון '{ws.title}' חסרות העמודות: {', '.join(missing)}")
     pos = {key: header.index(name) for key, name in cols.items()}
+    pos.update({key: header.index(name) for key, name in (optional or {}).items() if name in header})
     for row in ws.iter_rows(min_row=2, values_only=True):
-        rec = {k: ("" if row[i] is None else str(row[i]).strip()) for k, i in pos.items()}
+        rec = {k: ("" if i >= len(row) or row[i] is None else str(row[i]).strip()) for k, i in pos.items()}
+        for k in (optional or {}):
+            rec.setdefault(k, "")
         if rec["id"]:
             yield rec
 
 
 def load_faults(path, only_approved=False):
     wb = load_workbook(path, read_only=True, data_only=True)
-    faults = list(_rows(wb["תקלות"], FAULT_COLS))
+    faults = list(_rows(wb["תקלות"], FAULT_COLS, OPTIONAL_FAULT_COLS))
     if only_approved:
         faults = [f for f in faults if f["approved"] == "כן"]
     return faults

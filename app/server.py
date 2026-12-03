@@ -7,6 +7,7 @@ POST /api/ask      {"question": "..."} -> answer, source, score
 The Linux client can call /api/ask directly; the page is for testing.
 """
 import csv
+import difflib
 import json
 import os
 import random
@@ -166,10 +167,25 @@ NOT_HELPED = re.compile(
 _FILLER = {"לי", "בכלל", "עדיין", "כלום", "גם", "ככה", "אצלי", "for", "me", "at", "all", "still", "anyway"}
 
 
+# Words of "it didn't help", so typos like "עבוד" or "dosent" are still recognised.
+_NOT_HELPED_WORDS = ["עובד", "עובדת", "עבד", "עזר", "עוזר", "הצליח", "מצליח", "נפתר", "עדיין", "ניסיתי",
+                     "doesn't", "didn't", "does", "work", "working", "worked", "help", "helped", "still", "tried"]
+
+
+def _normalize_words(t):
+    out = []
+    for w in t.split():
+        if len(w) >= 3 and w.lower() not in _NOT_HELPED_WORDS:
+            close = difflib.get_close_matches(w.lower(), _NOT_HELPED_WORDS, n=1, cutoff=0.7)
+            w = close[0] if close else w
+        out.append(w)
+    return " ".join(out)
+
+
 def not_helped(text):
     """True only when the whole message is "it didn't help" - not a new problem
     like "העכבר לא עובד" or "לא עובד לי המסך כבר יומיים"."""
-    t = re.sub(r"[?!.,…]+", " ", text).strip()
+    t = _normalize_words(re.sub(r"[?!.,…]+", " ", text).strip())
     m = NOT_HELPED.match(t)
     return bool(m) and all(w.lower() in _FILLER for w in t[m.end():].split())
 

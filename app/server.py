@@ -105,6 +105,19 @@ REWRITE_PROMPT = (
 )
 
 
+FOLLOWUP_START = re.compile(
+    r"^(?:כן|לא|נכון|בדיוק|אוקיי|אוקי|ומה|ואם|וגם|ועכשיו|ואז|זה|זאת|הוא|היא|אותו|אותה|השני|השנייה|הראשון|הראשונה|"
+    r"yes|no|yeah|yep|nope|and|what about|it|that|this|the other|the first|the second)(?![\w\u0590-\u05FF])",
+    re.I)
+
+
+def looks_like_followup(question):
+    """Only messages that lean on the conversation get rewritten: very short ones,
+    or ones that start like a reply ("כן", "לא, התכוונתי...", "ומה אם...")."""
+    q = question.strip()
+    return len(q.split()) <= 3 or bool(FOLLOWUP_START.match(q))
+
+
 def standalone_question(question, history):
     """Turn a follow-up ('yes', 'no, I meant...') into a question that stands on its own.
     Only the search query changes; the threshold still decides whether to answer."""
@@ -179,11 +192,18 @@ def answer(question, history=None, preferred_lang=None, last_fault=None):
         log_question(question, last_fault, 0.0, "לא עזר – הפניה למנהל")
         return {"answer": msg("not_helped_message", lang).format(id=last_fault), "outcome": "escalate",
                 "score": None, "source": None, "lang": lang}
-    searched = standalone_question(question, history or [])
-    searched = kb.fix_spelling(searched, STATE["vocab"])
+    # Search with the user's own words, and - for a follow-up - also with the rewritten
+    # question; keep whichever matches better, so a poor rewrite can never hurt.
+    original = kb.fix_spelling(question, STATE["vocab"])
+    candidates = [original]
+    if looks_like_followup(question):
+        rewritten = kb.fix_spelling(standalone_question(question, history or []), STATE["vocab"])
+        if rewritten != original:
+            candidates.append(rewritten)
+    vecs = kb.embed(CFG, candidates)
+    results = [(kb.rank(index, v, k=3), c) for v, c in zip(vecs, candidates)]
+    top, searched = max(results, key=lambda r: r[0][0][0])
     extra = {"searched": searched} if searched != question else {}
-    qvec = kb.embed(CFG, [searched])[0]
-    top = kb.rank(index, qvec, k=3)
     best_score, best = top[0]
     t = CFG["threshold"]
 

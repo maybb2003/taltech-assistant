@@ -159,6 +159,14 @@ def dot(a, b):
 
 # ---------- index ----------
 
+# A fixed sentence whose vector identifies the embedding model the index was built with.
+PROBE = "בדיקת מודל החיפוש – embedding model check"
+
+
+def _probe(cfg):
+    return [round(x, 4) for x in embed(cfg, [PROBE])[0][:16]]
+
+
 def build_index(cfg):
     faults = load_faults(cfg["kb_path"], cfg["only_approved"])
     if not faults:
@@ -168,6 +176,7 @@ def build_index(cfg):
         "built": time.strftime("%Y-%m-%d %H:%M:%S"),
         "kb_mtime": os.path.getmtime(cfg["kb_path"]),
         "only_approved": cfg["only_approved"],
+        "probe": _probe(cfg),
         "entries": [dict(f, vector=v) for f, v in zip(faults, vectors)],
     }
     with open(cfg["index_path"], "w", encoding="utf-8") as f:
@@ -183,7 +192,12 @@ def load_or_build_index(cfg):
         fresh = (index.get("kb_mtime") == os.path.getmtime(cfg["kb_path"])
                  and index.get("only_approved") == cfg["only_approved"])
         if fresh:
-            return index, False
+            # Rebuild if the embedding model changed (e.g. the test stand-in was used before):
+            # vectors from two different models can't be compared.
+            stored, now = index.get("probe") or [], _probe(cfg)
+            if len(stored) == len(now) and all(abs(a - b) < 1e-3 for a, b in zip(stored, now)):
+                return index, False
+            print("מודל החיפוש השתנה מאז שהאינדקס נבנה – בונה אותו מחדש.")
     return build_index(cfg), True
 
 

@@ -226,6 +226,7 @@ def answer(question, history=None, preferred_lang=None, last_fault=None):
     results = [(kb.rank(index, v, k=3), c) for v, c in zip(vecs, candidates)]
     top, searched = max(results, key=lambda r: r[0][0][0])
     extra = {"searched": searched} if searched != question else {}
+    top = kb.prefer_self_help(top)
     best_score, best = top[0]
     t = CFG["threshold"]
 

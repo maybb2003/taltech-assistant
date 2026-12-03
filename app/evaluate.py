@@ -30,7 +30,7 @@ def main():
     qvecs = kb.embed(cfg, [kb.fix_spelling(kb.apply_synonyms(t["question"], syn), vocab) for t in tests])
     rows = []
     for t, qv in zip(tests, qvecs):
-        top = kb.rank(index, qv, k=2)
+        top = kb.prefer_self_help(kb.rank(index, qv, k=3))
         (s1, e1), (s2, e2) = top[0], top[1] if len(top) > 1 else (0.0, {"id": ""})
         rows.append({"id": t["id"], "question": t["question"], "expected": t["expected"],
                      "found": e1["id"], "score": s1, "second": e2["id"], "second_score": s2})

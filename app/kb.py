@@ -245,6 +245,21 @@ def load_or_build_index(cfg):
     return build_index(cfg), True
 
 
+CLOSE_CALL = 0.03  # two faults this close are a tie, not a clear winner
+
+
+def prefer_self_help(top):
+    """On a near-tie between an admin-only fault and one the user can fix
+    ("freezes" vs "keeps freezing even after Reset Stream"), try self-help first.
+    Returns the list re-ordered; the other fault stays in it as a suggestion."""
+    if len(top) < 2:
+        return top
+    (s1, e1), (s2, e2) = top[0], top[1]
+    if s1 - s2 < CLOSE_CALL and e1.get("who") != USER_ROLE and e2.get("who") == USER_ROLE:
+        return [top[1], top[0]] + list(top[2:])
+    return top
+
+
 def rank(index, qvec, k=3):
     scored = [(max(dot(qvec, v) for v in e["vectors"]), e) for e in index["entries"]]
     scored.sort(key=lambda t: t[0], reverse=True)

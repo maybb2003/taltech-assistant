@@ -194,17 +194,33 @@ def _probe(cfg):
     return [round(x, 4) for x in embed(cfg, [PROBE])[0][:16]]
 
 
+INDEX_FORMAT = 2  # 2 = several vectors per fault
+
+
 def build_index(cfg):
     faults = load_faults(cfg["kb_path"], cfg["only_approved"])
     if not faults:
         raise ValueError("לא נמצאו תקלות במאגר (או שאין תקלות מאושרות).")
-    vectors = embed(cfg, [search_text(f) for f in faults])
+    # Each fault gets several vectors: the symptom, every user phrasing on its own, and
+    # all of them together. A question is compared with each one and the best counts,
+    # so adding phrasings never "dilutes" the others.
+    texts, owner = [], []
+    for i, f in enumerate(faults):
+        parts = [f["symptom"]] + [p.strip() for p in f["phrasings"].split(";") if p.strip()]
+        for t in dict.fromkeys(parts + [search_text(f)]):
+            texts.append(t)
+            owner.append(i)
+    flat = embed(cfg, texts)
+    vectors = [[] for _ in faults]
+    for i, v in zip(owner, flat):
+        vectors[i].append(v)
     index = {
+        "format": INDEX_FORMAT,
         "built": time.strftime("%Y-%m-%d %H:%M:%S"),
         "kb_mtime": os.path.getmtime(cfg["kb_path"]),
         "only_approved": cfg["only_approved"],
         "probe": _probe(cfg),
-        "entries": [dict(f, vector=v) for f, v in zip(faults, vectors)],
+        "entries": [dict(f, vectors=v) for f, v in zip(faults, vectors)],
     }
     with open(cfg["index_path"], "w", encoding="utf-8") as f:
         json.dump(index, f, ensure_ascii=False)
@@ -216,7 +232,8 @@ def load_or_build_index(cfg):
     if os.path.exists(path):
         with open(path, encoding="utf-8") as f:
             index = json.load(f)
-        fresh = (index.get("kb_mtime") == os.path.getmtime(cfg["kb_path"])
+        fresh = (index.get("format") == INDEX_FORMAT
+                 and index.get("kb_mtime") == os.path.getmtime(cfg["kb_path"])
                  and index.get("only_approved") == cfg["only_approved"])
         if fresh:
             # Rebuild if the embedding model changed (e.g. the test stand-in was used before):
@@ -229,6 +246,6 @@ def load_or_build_index(cfg):
 
 
 def rank(index, qvec, k=3):
-    scored = [(dot(qvec, e["vector"]), e) for e in index["entries"]]
+    scored = [(max(dot(qvec, v) for v in e["vectors"]), e) for e in index["entries"]]
     scored.sort(key=lambda t: t[0], reverse=True)
     return scored[:k]

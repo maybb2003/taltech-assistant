@@ -4,6 +4,7 @@ Uses only the Python standard library plus openpyxl (shipped in app/vendor),
 so it runs on the offline server without pip.
 """
 import json
+import re
 import math
 import os
 import sys
@@ -114,14 +115,17 @@ def embed(cfg, texts, batch=16):
     return out
 
 
-def chat(cfg, system, user):
+def chat(cfg, system, user, max_tokens=None):
     res = _post(cfg["chat_url"] + "/v1/chat/completions", {
         "model": "chat",
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
         "temperature": 0,
-        "max_tokens": cfg["max_tokens"],
+        "max_tokens": max_tokens or cfg["max_tokens"],
     })
-    return res["choices"][0]["message"]["content"].strip()
+    text = res["choices"][0]["message"]["content"]
+    # Some chat templates add a reasoning block; it is never part of the answer.
+    text = re.sub(r"<think>.*?</think>", "", text, flags=re.S)
+    return text.strip()
 
 
 def dot(a, b):

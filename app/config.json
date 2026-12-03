@@ -10,6 +10,8 @@
   "suggest_margin": 0.15,
   "only_approved": false,
   "answer_mode": "llm",
+  "rewrite": true,
+  "history_turns": 3,
   "max_tokens": 250,
   "admin_message": "התקלה הזו דורשת טיפול של מנהל המערכת. פנה אליו וציין את מזהה התקלה.",
   "no_answer_message": "לא מצאתי מידע על כך בתיעוד. פנה למנהל המערכת."

@@ -31,19 +31,57 @@ SYSTEM_PROMPT = (
     "תיעוד:\n"
 )
 
+REWRITE_PROMPT = (
+    "תפקידך רק לנסח מחדש, לא לענות.\n"
+    "לפניך שיחה בין משתמש לעוזר תמיכה, והודעה חדשה של המשתמש.\n"
+    "כתוב את ההודעה החדשה כשאלה אחת שלמה, שמובנת גם בלי השיחה.\n"
+    "- אם המשתמש מאשר הצעה של העוזר (למשל 'כן'), כתוב את ההצעה עצמה.\n"
+    "- אם המשתמש מתקן (למשל 'לא, התכוונתי ל...'), כתוב את מה שהוא התכוון אליו.\n"
+    "- אם ההודעה כבר מובנת לבד, החזר אותה כמו שהיא.\n"
+    "- אל תוסיף פרטים שלא נאמרו. החזר רק את השאלה, בשורה אחת, בלי הסברים."
+)
 
-def log_question(question, best, score, outcome):
-    new = not os.path.exists(CFG["log_path"])
-    with LOCK, open(CFG["log_path"], "a", newline="", encoding="utf-8-sig") as f:
+
+def standalone_question(question, history):
+    """Turn a follow-up ('yes', 'no, I meant...') into a question that stands on its own.
+    Only the search query changes; the threshold still decides whether to answer."""
+    if not history or not CFG.get("rewrite", True) or CFG["answer_mode"] != "llm":
+        return question
+    turns = history[-2 * CFG.get("history_turns", 3):]
+    convo = "\n".join(("משתמש: " if t.get("role") == "user" else "עוזר: ") + str(t.get("text", ""))[:500]
+                       for t in turns)
+    try:
+        out = kb.chat(CFG, REWRITE_PROMPT, f"שיחה:\n{convo}\n\nהודעה חדשה: {question}\n\nשאלה מלאה:",
+                      max_tokens=80)
+    except Exception:
+        return question  # model down: search with the original text
+    out = out.splitlines()[0].strip() if out.strip() else ""
+    out = out.removeprefix("שאלה מלאה:").strip().strip('"\'״׳').strip()
+    return out if 0 < len(out) <= 300 else question
+
+
+def log_question(question, best, score, outcome, searched=""):
+    path = CFG["log_path"]
+    with LOCK:
+        if os.path.exists(path):  # a log from the older 5-column format is kept aside
+            with open(path, encoding="utf-8-sig") as f:
+                header = next(csv.reader(f), [])
+            if "חיפוש בפועל" not in header:
+                os.replace(path, path.replace(".csv", ".old.csv"))
+    new = not os.path.exists(path)
+    with LOCK, open(path, "a", newline="", encoding="utf-8-sig") as f:
         w = csv.writer(f)
         if new:
-            w.writerow(["זמן", "שאלה", "תקלה קרובה", "ציון", "תוצאה"])
-        w.writerow([time.strftime("%Y-%m-%d %H:%M:%S"), question, best, f"{score:.3f}", outcome])
+            w.writerow(["זמן", "שאלה", "חיפוש בפועל", "תקלה קרובה", "ציון", "תוצאה"])
+        w.writerow([time.strftime("%Y-%m-%d %H:%M:%S"), question, searched or question, best,
+                    f"{score:.3f}", outcome])
 
 
-def answer(question):
+def answer(question, history=None):
     index = STATE["index"]
-    qvec = kb.embed(CFG, [question])[0]
+    searched = standalone_question(question, history or [])
+    extra = {"searched": searched} if searched != question else {}
+    qvec = kb.embed(CFG, [searched])[0]
     top = kb.rank(index, qvec, k=3)
     best_score, best = top[0]
     t = CFG["threshold"]
@@ -51,16 +89,16 @@ def answer(question):
     if best_score < t:
         suggestions = [{"id": e["id"], "symptom": e["symptom"], "score": round(s, 3)}
                        for s, e in top if s >= t - CFG["suggest_margin"]]
-        log_question(question, best["id"], best_score, "אין תשובה")
+        log_question(question, best["id"], best_score, "אין תשובה", searched)
         return {"answer": CFG["no_answer_message"], "outcome": "no_answer",
-                "score": round(best_score, 3), "suggestions": suggestions, "source": None}
+                "score": round(best_score, 3), "suggestions": suggestions, "source": None, **extra}
 
     source = {"id": best["id"], "symptom": best["symptom"], "source": best["source"]}
 
     if best["who"] != kb.USER_ROLE:
-        log_question(question, best["id"], best_score, "הפניה למנהל")
+        log_question(question, best["id"], best_score, "הפניה למנהל", searched)
         return {"answer": f"{best['symptom']}: {CFG['admin_message']} (מזהה {best['id']})",
-                "outcome": "admin", "score": round(best_score, 3), "source": source}
+                "outcome": "admin", "score": round(best_score, 3), "source": source, **extra}
 
     source["steps"] = best["steps"]
     doc = f"תקלה: {best['symptom']}\nפתרון:\n{best['steps']}"
@@ -68,12 +106,12 @@ def answer(question):
     text = best["steps"]
     if mode == "llm":
         try:
-            text = kb.chat(CFG, SYSTEM_PROMPT + doc, question)
+            text = kb.chat(CFG, SYSTEM_PROMPT + doc, searched)
         except Exception as e:  # model server down: still give the documented steps
             mode = f"direct (המודל לא זמין: {type(e).__name__})"
-    log_question(question, best["id"], best_score, "נענתה")
+    log_question(question, best["id"], best_score, "נענתה", searched)
     return {"answer": text, "outcome": "answered", "mode": mode,
-            "score": round(best_score, 3), "source": source}
+            "score": round(best_score, 3), "source": source, **extra}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -111,7 +149,10 @@ class Handler(BaseHTTPRequestHandler):
             q = str(body.get("question", "")).strip()[:1000]
             if not q:
                 return self._send(400, {"error": "שאלה ריקה"})
-            self._send(200, answer(q))
+            history = body.get("history") or []
+            if not isinstance(history, list):
+                history = []
+            self._send(200, answer(q, history[-20:]))
         except Exception as e:
             self._send(500, {"error": f"{type(e).__name__}: {e}"})
 

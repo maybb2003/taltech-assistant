@@ -42,6 +42,15 @@ class H(BaseHTTPRequestHandler):
             self._send({"data": [{"index": i, "embedding": vec(t)} for i, t in enumerate(inp)]})
         else:
             sysmsg = body["messages"][0]["content"]
+            if "לנסח מחדש" in sysmsg:  # rewrite step: crude stand-in for the real model
+                user = body["messages"][1]["content"]
+                new = user.split("הודעה חדשה: ", 1)[-1].split("\n", 1)[0]
+                sugg = user.rsplit("אולי התכוונת ל: ", 1)
+                if len(sugg) == 2 and new.strip(" .!").startswith(("כן", "yes")):
+                    new = sugg[1].split("\n", 1)[0].split(" / ")[0]
+                elif "התכוונתי" in new:
+                    new = new.split("התכוונתי", 1)[1].lstrip(" ל").strip()
+                return self._send({"choices": [{"message": {"content": new}}]})
             steps = sysmsg.split("פתרון:\n", 1)[-1]
             self._send({"choices": [{"message": {"content": "[mock] " + steps}}]})
 

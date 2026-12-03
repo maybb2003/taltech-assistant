@@ -56,29 +56,26 @@ function add(cls, text) {
   d.scrollIntoView({behavior: 'smooth', block: 'end'});
   return d;
 }
-// Suggestions from the last "did you mean" answer, so a plain "yes" can follow up on them.
-let pending = [];
-const YES = /^(כן|כן כן|נכון|בדיוק|אכן|yes|yeah|yep|y|ok|אוקיי)[.!]*$/i;
+// The last few messages go with every question, so follow-ups like 'yes' or
+// 'no, I meant...' can be understood. Kept only in this page; a refresh starts over.
+const history = [];
 
 async function ask(q) {
   const btn = document.getElementById('b');
   add('q', q);
-  // A short "yes" right after a suggestion means: show that suggestion.
-  if (YES.test(q) && pending.length) {
-    if (pending.length === 1) { q = pending[0].symptom; }
-    else { add('a no', 'לאיזו מהאפשרויות התכוונת? אפשר ללחוץ על אחת מהן למעלה.'); return; }
-  }
-  pending = [];
+  const sent = history.slice(-6);
+  history.push({role: 'user', text: q});
   btn.disabled = true;
   const wait = add('a', 'מחפש בתיעוד...');
   try {
-    const r = await fetch('/api/ask', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({question: q})});
+    const r = await fetch('/api/ask', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({question: q, history: sent})});
     const res = await r.json();
     if (res.error) { wait.textContent = 'שגיאה: ' + res.error; return; }
     wait.textContent = res.answer;
+    let said = res.answer;
     if (res.outcome !== 'answered') wait.classList.add('no');
     if (res.suggestions && res.suggestions.length) {
-      pending = res.suggestions;
+      said += ' אולי התכוונת ל: ' + res.suggestions.map(x => x.symptom).join(' / ');
       const s = document.createElement('div');
       s.className = 'meta';
       s.textContent = 'אולי התכוונת ל:';
@@ -87,7 +84,7 @@ async function ask(q) {
       res.suggestions.forEach(x => {
         const c = document.createElement('button');
         c.type = 'button'; c.className = 'chip'; c.textContent = x.symptom;
-        c.addEventListener('click', () => { pending = []; ask(x.symptom); });
+        c.addEventListener('click', () => ask(x.symptom));
         chips.appendChild(c);
       });
       wait.appendChild(s); wait.appendChild(chips);
@@ -99,6 +96,13 @@ async function ask(q) {
       det.appendChild(sum);
       if (res.source.steps) { const pre = document.createElement('pre'); pre.textContent = res.source.steps; det.appendChild(pre); }
       wait.appendChild(det);
+    }
+    history.push({role: 'assistant', text: said});
+    if (res.searched) {
+      const sr = document.createElement('div');
+      sr.className = 'meta';
+      sr.textContent = 'הבנתי: ' + res.searched;
+      wait.appendChild(sr);
     }
     const m = document.createElement('div');
     m.className = 'meta';

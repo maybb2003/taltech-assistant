@@ -140,7 +140,28 @@ def log_question(question, best, score, outcome, searched=""):
                     f"{score:.3f}", outcome])
 
 
-def answer(question, history=None, preferred_lang=None):
+# "And if it doesn't work?" right after an answer means: the steps didn't help -> escalate.
+NOT_HELPED = re.compile(
+    r"^(?:ו?אם|ומה אם|מה (?:עושים|לעשות) אם|and if|what if)?\s*(?:זה|הם|השלבים|it|they)?\s*"
+    r"(?:עדיין\s+)?(?:לא|still not|not|didn't|doesn't|does not|did not)\s*"
+    r"(?:עובד|עובדת|עבד|עזר|עוזר|הצליח|הצליחו|מצליח|פתר|נפתר|השתנה|working|worked|works|work|helped|helps|help)"
+    r"|^ניסיתי(?:\s+(?:הכל|את זה|את השלבים|כבר))?(?:\s+(?:ו)?(?:זה\s+)?(?:לא|עדיין לא)\s*\S+)?"
+    r"|^(?:still not working|tried (?:that|everything|it)|no luck)",
+    re.I)
+
+
+_FILLER = {"לי", "בכלל", "עדיין", "כלום", "גם", "ככה", "אצלי", "for", "me", "at", "all", "still", "anyway"}
+
+
+def not_helped(text):
+    """True only when the whole message is "it didn't help" - not a new problem
+    like "העכבר לא עובד" or "לא עובד לי המסך כבר יומיים"."""
+    t = re.sub(r"[?!.,…]+", " ", text).strip()
+    m = NOT_HELPED.match(t)
+    return bool(m) and all(w.lower() in _FILLER for w in t[m.end():].split())
+
+
+def answer(question, history=None, preferred_lang=None, last_fault=None):
     index = STATE["index"]
     kind, rest = small_talk(question)
     if kind in ("lang_en", "lang_he"):
@@ -154,6 +175,10 @@ def answer(question, history=None, preferred_lang=None):
         return res
     if kind:
         question = rest  # "שלום, אין תמונה" -> answer the actual question
+    if last_fault and not_helped(question):
+        log_question(question, last_fault, 0.0, "לא עזר – הפניה למנהל")
+        return {"answer": msg("not_helped_message", lang).format(id=last_fault), "outcome": "escalate",
+                "score": None, "source": None, "lang": lang}
     searched = standalone_question(question, history or [])
     searched = kb.fix_spelling(searched, STATE["vocab"])
     extra = {"searched": searched} if searched != question else {}
@@ -235,7 +260,8 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(history, list):
                 history = []
             pref = body.get("lang") if body.get("lang") in ("he", "en") else None
-            res = answer(q, history[-20:], pref)
+            last = str(body.get("last_fault") or "")[:20] or None
+            res = answer(q, history[-20:], pref, last)
             res["details"] = bool(CFG.get("show_details", True))
             self._send(200, res)
         except Exception as e:

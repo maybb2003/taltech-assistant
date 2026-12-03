@@ -64,7 +64,9 @@
         "Bye, good luck!"
       ]
     },
-    "switched": "Sure, I'll answer in English from now on. What seems to be the problem?"
+    "switched": "Sure, I'll answer in English from now on. What seems to be the problem?",
+    "not_helped_message": "If the steps didn't help, please contact the system administrator. Mention issue {id} and what you've already tried, so they can help faster."
   },
-  "hebrew_switched": "בשמחה, אמשיך בעברית. מה הבעיה?"
+  "hebrew_switched": "בשמחה, אמשיך בעברית. מה הבעיה?",
+  "not_helped_message": "אם השלבים לא עזרו, כדאי לפנות למנהל המערכת. ציין את מספר התקלה {id} ומה כבר ניסית, כך יהיה לו קל יותר לעזור."
 }

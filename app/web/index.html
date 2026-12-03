@@ -64,6 +64,7 @@ function add(cls, text) {
 // 'no, I meant...' can be understood. Kept only in this page; a refresh starts over.
 const history = [];
 let lang = null;  // set when the user asks for English / Hebrew
+let lastFault = null;  // the issue last answered, for "and if it doesn't work?"
 
 async function ask(q) {
   const btn = document.getElementById('b');
@@ -74,7 +75,7 @@ async function ask(q) {
   const wait = add('a', '…');
   let follow = true;
   try {
-    const r = await fetch('/api/ask', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({question: q, history: sent, lang: lang})});
+    const r = await fetch('/api/ask', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({question: q, history: sent, lang: lang, last_fault: lastFault})});
     const res = await r.json();
     if (res.error) { wait.textContent = 'שגיאה: ' + res.error; return; }
     follow = nearBottom();  // if the user scrolled up to read, don't pull them down
@@ -106,6 +107,8 @@ async function ask(q) {
       wait.appendChild(det);
     }
     history.push({role: 'assistant', text: said});
+    if (res.source && (res.outcome === 'answered' || res.outcome === 'admin')) lastFault = res.source.id;
+    else if (res.outcome !== 'chat' && res.outcome !== 'escalate') lastFault = null;
     if (res.searched && res.details) {
       const sr = document.createElement('div');
       sr.className = 'meta';

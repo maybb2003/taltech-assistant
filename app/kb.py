@@ -44,7 +44,7 @@ def load_config():
     if not os.path.exists(cfg["kb_path"]):
         sample = os.path.join(os.path.dirname(cfg["kb_path"]), "kb.sample.xlsx")
         if os.path.exists(sample):
-            print("data\\kb.xlsx לא נמצא – משתמש במאגר הדוגמה kb.sample.xlsx")
+            print("kb.xlsx לא נמצא – משתמש במאגר הדוגמה kb.sample.xlsx")
             cfg["kb_path"] = sample
     return cfg
 

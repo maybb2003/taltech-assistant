@@ -26,6 +26,8 @@ STATE = {"index": None, "vocab": set()}
 # Greetings, thanks and "who are you" are answered without searching.
 # Order = priority when a message has more than one ("היי, מי אתה?" -> help).
 SMALL_TALK = [
+    ("lang_en", r"(?:in )?english(?: please| pls)?|(?:can you |please )?(?:answer|reply|speak|write) (?:in )?english|באנגלית(?: בבקשה)?|אנגלית"),
+    ("lang_he", r"(?:in )?hebrew(?: please)?|בעברית(?: בבקשה)?|עברית(?: בבקשה)?|תענה בעברית"),
     ("help", r"מי אתה|מה אתה (?:יודע|יכול)(?: לעשות)?|מה אתה|מה את|"
              r"איך (?:משתמשים|זה עובד|להשתמש)(?: בך| בזה| בעוזר)?|עזרה|הסבר|"
              r"who are you|what are you|what can you do|how does (?:this|it) work|help"),
@@ -57,9 +59,27 @@ def small_talk(question):
     return kind, q
 
 
-def small_talk_reply(kind):
-    text = CFG["small_talk"][kind]
+def small_talk_reply(kind, lang):
+    if kind == "lang_en":
+        return CFG["english"]["switched"]
+    if kind == "lang_he":
+        return CFG["hebrew_switched"]
+    table = CFG["english"]["small_talk"] if lang == "en" else CFG["small_talk"]
+    text = table[kind]
     return random.choice(text) if isinstance(text, list) else text
+
+
+def detect_lang(text, preferred=None):
+    """'en' when the user asked for English, or wrote mostly in Latin letters."""
+    if preferred in ("he", "en"):
+        return preferred
+    heb = len(re.findall(r"[\u0590-\u05FF]", text))
+    lat = len(re.findall(r"[A-Za-z]", text))
+    return "en" if lat > heb else "he"
+
+
+def msg(key, lang):
+    return CFG["english"][key] if lang == "en" else CFG[key]
 
 
 LOCK = threading.Lock()
@@ -120,12 +140,18 @@ def log_question(question, best, score, outcome, searched=""):
                     f"{score:.3f}", outcome])
 
 
-def answer(question, history=None):
+def answer(question, history=None, preferred_lang=None):
     index = STATE["index"]
     kind, rest = small_talk(question)
+    if kind in ("lang_en", "lang_he"):
+        preferred_lang = "en" if kind == "lang_en" else "he"
+    lang = detect_lang(rest or question, preferred_lang)
     if kind and len(rest.split()) < 2:  # only small talk (maybe one stray word)
         log_question(question, "", 0.0, "שיחה")
-        return {"answer": small_talk_reply(kind), "outcome": "chat", "score": None, "source": None}
+        res = {"answer": small_talk_reply(kind, lang), "outcome": "chat", "score": None, "source": None, "lang": lang}
+        if kind in ("lang_en", "lang_he"):
+            res["set_lang"] = lang
+        return res
     if kind:
         question = rest  # "שלום, אין תמונה" -> answer the actual question
     searched = standalone_question(question, history or [])
@@ -140,14 +166,16 @@ def answer(question, history=None):
         suggestions = [{"id": e["id"], "symptom": e["symptom"], "score": round(s, 3)}
                        for s, e in top if s >= t - CFG["suggest_margin"]]
         log_question(question, best["id"], best_score, "אין תשובה", searched)
-        return {"answer": CFG["no_answer_message"], "outcome": "no_answer",
+        return {"answer": msg("no_answer_message", lang), "outcome": "no_answer", "lang": lang,
                 "score": round(best_score, 3), "suggestions": suggestions, "source": None, **extra}
 
     source = {"id": best["id"], "symptom": best["symptom"], "source": best["source"]}
 
     if best["who"] != kb.USER_ROLE:
         log_question(question, best["id"], best_score, "הפניה למנהל", searched)
-        return {"answer": f"{best['symptom']}: {CFG['admin_message']} (מזהה {best['id']})",
+        idword = "ID" if lang == "en" else "מזהה"
+        head = "" if lang == "en" else f"{best['symptom']}: "
+        return {"answer": f"{head}{msg('admin_message', lang)} ({idword} {best['id']})", "lang": lang,
                 "outcome": "admin", "score": round(best_score, 3), "source": source, **extra}
 
     source["steps"] = best["steps"]
@@ -156,11 +184,15 @@ def answer(question, history=None):
     text = best["steps"]
     if mode == "llm":
         try:
-            text = kb.chat(CFG, SYSTEM_PROMPT + doc, searched)
+            rules = SYSTEM_PROMPT
+            if lang == "en":  # the language rule goes with the rules, before the documented steps
+                rules = rules.replace("\nתיעוד:\n", "- Answer in English: translate the steps faithfully, without adding anything.\n\nתיעוד:\n")
+            prompt = rules + doc
+            text = kb.chat(CFG, prompt, searched)
         except Exception as e:  # model server down: still give the documented steps
             mode = f"direct (המודל לא זמין: {type(e).__name__})"
     log_question(question, best["id"], best_score, "נענתה", searched)
-    return {"answer": text, "outcome": "answered", "mode": mode,
+    return {"answer": text, "outcome": "answered", "mode": mode, "lang": lang,
             "score": round(best_score, 3), "source": source, **extra}
 
 
@@ -202,7 +234,8 @@ class Handler(BaseHTTPRequestHandler):
             history = body.get("history") or []
             if not isinstance(history, list):
                 history = []
-            res = answer(q, history[-20:])
+            pref = body.get("lang") if body.get("lang") in ("he", "en") else None
+            res = answer(q, history[-20:], pref)
             res["details"] = bool(CFG.get("show_details", True))
             self._send(200, res)
         except Exception as e:

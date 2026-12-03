@@ -14,7 +14,7 @@
   header p { margin:4px 0 0; font-size:13px; opacity:.85; }
   main { max-width:820px; margin:0 auto; padding:16px; display:flex; flex-direction:column; gap:12px; min-height:calc(100vh - 140px); }
   #log { flex:1; display:flex; flex-direction:column; gap:10px; }
-  .msg { padding:12px 14px; border-radius:10px; line-height:1.55; white-space:pre-wrap; max-width:90%; }
+  .msg { scroll-margin-bottom:96px; padding:12px 14px; border-radius:10px; line-height:1.55; white-space:pre-wrap; max-width:90%; }
   .q { align-self:flex-start; background:var(--accent); color:#fff; }
   .a { align-self:flex-end; background:var(--card); border:1px solid var(--line); }
   .a.no { background:var(--warnbg); border-color:#f0d4a0; color:var(--warn); }
@@ -51,6 +51,7 @@ const log = document.getElementById('log');
 function add(cls, text) {
   const d = document.createElement('div');
   d.className = 'msg ' + cls;
+  d.dir = 'auto';  // English messages read left-to-right
   d.textContent = text;
   log.appendChild(d);
   d.scrollIntoView({behavior: 'smooth', block: 'end'});
@@ -59,6 +60,7 @@ function add(cls, text) {
 // The last few messages go with every question, so follow-ups like 'yes' or
 // 'no, I meant...' can be understood. Kept only in this page; a refresh starts over.
 const history = [];
+let lang = null;  // set when the user asks for English / Hebrew
 
 async function ask(q) {
   const btn = document.getElementById('b');
@@ -66,11 +68,12 @@ async function ask(q) {
   const sent = history.slice(-6);
   history.push({role: 'user', text: q});
   btn.disabled = true;
-  const wait = add('a', 'בודק...');
+  const wait = add('a', '…');
   try {
-    const r = await fetch('/api/ask', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({question: q, history: sent})});
+    const r = await fetch('/api/ask', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({question: q, history: sent, lang: lang})});
     const res = await r.json();
     if (res.error) { wait.textContent = 'שגיאה: ' + res.error; return; }
+    if (res.set_lang) lang = res.set_lang;
     wait.textContent = res.answer;
     let said = res.answer;
     if (res.outcome !== 'answered' && res.outcome !== 'chat') wait.classList.add('no');
@@ -78,7 +81,7 @@ async function ask(q) {
       said += ' אולי התכוונת ל: ' + res.suggestions.map(x => x.symptom).join(' / ');
       const s = document.createElement('div');
       s.className = 'meta';
-      s.textContent = 'אולי התכוונת ל:';
+      s.textContent = res.lang === 'en' ? 'Did you mean:' : 'אולי התכוונת ל:';
       const chips = document.createElement('div');
       chips.className = 'chips';
       res.suggestions.forEach(x => {
@@ -113,6 +116,7 @@ async function ask(q) {
   } catch (e) {
     wait.textContent = 'אין חיבור לשרת העוזר.';
   } finally {
+    wait.scrollIntoView({behavior: 'smooth', block: 'end'});
     btn.disabled = false;
     document.getElementById('q').focus();
   }

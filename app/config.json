@@ -39,5 +39,32 @@
       "יום טוב! אני כאן אם תצטרך עוד משהו.",
       "להתראות, בהצלחה!"
     ]
-  }
+  },
+  "english": {
+    "no_answer_message": "I couldn't find a solution for that. Please contact the system administrator.",
+    "admin_message": "This issue needs the system administrator. Please contact them and mention the issue ID.",
+    "small_talk": {
+      "hello": [
+        "Hi! How can I help you today?",
+        "Hello! Just tell me what isn't working."
+      ],
+      "how_are_you": [
+        "I'm good, thanks for asking! How are you? How can I help today?",
+        "All good here, thanks! What can I help you with?"
+      ],
+      "help": [
+        "I'm the TalTech assistant, here to help you fix problems with the system.\n\nHow to ask: describe what's happening in one sentence, for example \"no picture from the phone\" or \"the mouse doesn't move\". Hebrew or English both work.\n\nWhat you'll get:\n• If it's something you can fix yourself, I'll show you the steps.\n• If it needs the system administrator, I'll tell you and give you an issue ID.\n• If I'm not sure, I'll refer you to the system administrator rather than guess.\n\nI only advise: I don't perform actions in the system and I can't see what's on your phone."
+      ],
+      "thanks": [
+        "You're welcome! I'm here if you need anything else.",
+        "Happy to help!"
+      ],
+      "bye": [
+        "Have a good day! I'm here if you need me.",
+        "Bye, good luck!"
+      ]
+    },
+    "switched": "Sure, I'll answer in English from now on. What seems to be the problem?"
+  },
+  "hebrew_switched": "בשמחה, אמשיך בעברית. מה הבעיה?"
 }

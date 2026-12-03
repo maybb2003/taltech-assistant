@@ -6,7 +6,7 @@
   "kb_path": "data/kb.xlsx",
   "index_path": "data/index.json",
   "log_path": "data/questions_log.csv",
-  "threshold": 0.6,
+  "threshold": 0.65,
   "suggest_margin": 0.15,
   "only_approved": false,
   "answer_mode": "llm",

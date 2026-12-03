@@ -94,6 +94,28 @@ def vocabulary(entries):
     return vocab
 
 
+_PREFIXES = ("וה", "שה", "וב", "ול", "ומ", "שב", "של", "ה", "ב", "ל", "מ", "ש", "ו", "כ")
+
+
+def apply_synonyms(text, synonyms):
+    """Replaces everyday words with the words the knowledge base uses
+    ('הפלאפון' -> 'הטלפון', 'בטרייה' -> 'סוללה'). Hebrew prefixes are kept."""
+    if not synonyms:
+        return text
+    syn = {k.lower(): v for k, v in synonyms.items()}
+
+    def repl(m):
+        w = m.group(0)
+        lw = w.lower()
+        if lw in syn:
+            return syn[lw]
+        for p in _PREFIXES:
+            if lw.startswith(p) and lw[len(p):] in syn:
+                return w[:len(p)] + syn[lw[len(p):]]
+        return w
+    return _WORD.sub(repl, text)
+
+
 def fix_spelling(text, vocab, cutoff=0.8):
     """Replaces words that are not in the knowledge base with a very close word that is
     (for example 'אייפו' -> 'אייפון'). Short words and numbers are left alone."""

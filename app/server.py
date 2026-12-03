@@ -56,6 +56,9 @@ def small_talk(question):
                 break
         else:
             break
+    if not found and len(question.replace(" ", "")) <= 8 and " " in question.strip():
+        kind, rest = small_talk(question.replace(" ", ""))  # "ה יי" -> "היי"
+        return (kind, rest) if kind else (None, question.strip())
     kind = min(found, key=_PRIORITY.index) if found else None
     return kind, q
 
@@ -71,12 +74,13 @@ def small_talk_reply(kind, lang):
 
 
 def detect_lang(text, preferred=None):
-    """'en' when the user asked for English, or wrote mostly in Latin letters."""
+    """Hebrew as soon as the message has any Hebrew in it ("כתוב reconnecting כל הזמן");
+    English only for messages written entirely in English, or when the user asked for it."""
     if preferred in ("he", "en"):
         return preferred
-    heb = len(re.findall(r"[\u0590-\u05FF]", text))
-    lat = len(re.findall(r"[A-Za-z]", text))
-    return "en" if lat > heb else "he"
+    if re.search(r"[\u0590-\u05FF]", text):
+        return "he"
+    return "en" if re.search(r"[A-Za-z]", text) else "he"
 
 
 def msg(key, lang):
@@ -210,10 +214,12 @@ def answer(question, history=None, preferred_lang=None, last_fault=None):
                 "score": None, "source": None, "lang": lang}
     # Search with the user's own words, and - for a follow-up - also with the rewritten
     # question; keep whichever matches better, so a poor rewrite can never hurt.
-    original = kb.fix_spelling(question, STATE["vocab"])
+    syn = CFG.get("synonyms", {})
+    original = kb.fix_spelling(kb.apply_synonyms(question, syn), STATE["vocab"])
     candidates = [original]
     if looks_like_followup(question):
-        rewritten = kb.fix_spelling(standalone_question(question, history or []), STATE["vocab"])
+        rewritten = kb.fix_spelling(kb.apply_synonyms(standalone_question(question, history or []), syn),
+                                    STATE["vocab"])
         if rewritten != original:
             candidates.append(rewritten)
     vecs = kb.embed(CFG, candidates)

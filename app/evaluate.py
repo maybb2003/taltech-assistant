@@ -24,7 +24,10 @@ def main():
     if not tests:
         print("אין שאלות בגיליון 'שאלות בדיקה'.")
         return
-    qvecs = kb.embed(cfg, [t["question"] for t in tests])
+    # Same normalization as the live assistant: synonyms, then spelling.
+    vocab = kb.vocabulary(index["entries"])
+    syn = cfg.get("synonyms", {})
+    qvecs = kb.embed(cfg, [kb.fix_spelling(kb.apply_synonyms(t["question"], syn), vocab) for t in tests])
     rows = []
     for t, qv in zip(tests, qvecs):
         top = kb.rank(index, qv, k=2)

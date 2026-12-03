@@ -14,3 +14,6 @@ data/evaluation.csv
 
 __pycache__/
 *.pyc
+
+# Unit emblem - not for a public repo; copy it into app/web/ locally
+app/web/logo.png

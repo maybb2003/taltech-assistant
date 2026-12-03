@@ -89,6 +89,13 @@ class Handler(BaseHTTPRequestHandler):
         if self.path in ("/", "/index.html"):
             with open(os.path.join(kb.APP_DIR, "web", "index.html"), "rb") as f:
                 return self._send(200, f.read(), "text/html; charset=utf-8")
+        if self.path == "/logo.png":
+            # Optional unit emblem - kept out of git (see .gitignore).
+            logo = os.path.join(kb.APP_DIR, "web", "logo.png")
+            if os.path.exists(logo):
+                with open(logo, "rb") as f:
+                    return self._send(200, f.read(), "image/png")
+            return self._send(404, {"error": "no logo"})
         if self.path == "/api/health":
             idx = STATE["index"]
             return self._send(200, {"ok": True, "entries": len(idx["entries"]), "built": idx["built"],

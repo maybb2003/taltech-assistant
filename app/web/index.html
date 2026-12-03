@@ -8,7 +8,8 @@
   :root { --bg:#f5f6f8; --card:#fff; --ink:#1d2330; --muted:#5d6676; --accent:#1f3864; --line:#dde1e7; --warn:#8a5300; --warnbg:#fff4e0; }
   * { box-sizing: border-box; }
   body { margin:0; font-family: Arial, "Segoe UI", sans-serif; background:var(--bg); color:var(--ink); }
-  header { background:var(--accent); color:#fff; padding:14px 20px; }
+  header { background:var(--accent); color:#fff; padding:14px 20px; display:flex; align-items:center; gap:14px; }
+  header img { width:56px; height:56px; border-radius:50%; flex-shrink:0; }
   header h1 { margin:0; font-size:20px; }
   header p { margin:4px 0 0; font-size:13px; opacity:.85; }
   main { max-width:820px; margin:0 auto; padding:16px; display:flex; flex-direction:column; gap:12px; min-height:calc(100vh - 140px); }
@@ -28,8 +29,11 @@
 </head>
 <body>
 <header>
+  <img src="/logo.png" alt="" onerror="this.remove()">
+  <div>
   <h1>עוזר טל-טק</h1>
   <p>שאלו על תקלה במערכת, בעברית או באנגלית. העוזר עונה רק לפי התיעוד.</p>
+  </div>
 </header>
 <main>
   <div id="log" aria-live="polite"></div>

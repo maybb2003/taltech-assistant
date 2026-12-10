@@ -1,5 +1,8 @@
 # Run on a Windows machine WITH internet, from inside the TalTech-Assistant folder:
 #   powershell -ExecutionPolicy Bypass -File prepare\download_tools.ps1
+# Only rewrite the hash list (after git pull, or after adding files), no downloads:
+#   powershell -ExecutionPolicy Bypass -File prepare\download_tools.ps1 -ManifestOnly
+param([switch]$ManifestOnly)
 # Downloads llama.cpp (CPU build) and portable Python into the bundle,
 # then writes SHA256 hashes of everything so the files can be checked on the closed network.
 
@@ -7,6 +10,8 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+
+if (-not $ManifestOnly) {
 
 # 1) llama.cpp - latest Windows CPU x64 release
 # "latest" may point to a milestone release without binaries, so scan recent releases
@@ -54,9 +59,14 @@ Expand-Archive $pyZip -DestinationPath python -Force
 Write-Host "Downloading Visual C++ runtime installer..."
 Invoke-WebRequest "https://aka.ms/vs/17/release/vc_redist.x64.exe" -OutFile prepare\vc_redist.x64.exe
 
-# 3) Hash manifest of the whole bundle
+}  # end of downloads
+
+# 3) Hash manifest of the bundle. Skips git's own folder and files the assistant
+#    writes while running (index, logs), which change by design.
 Write-Host "Writing SHA256 manifest..."
-Get-ChildItem -Recurse -File | Where-Object { $_.Name -ne "MANIFEST-SHA256.txt" } |
+$skip = '\\\.git\\|\\logs\\|\\__pycache__\\|\\data\\(index\.json|questions_log.*\.csv|evaluation\.csv)$'
+Get-ChildItem -Recurse -File -Force |
+    Where-Object { $_.Name -ne "MANIFEST-SHA256.txt" -and $_.FullName -notmatch $skip } |
     ForEach-Object {
         $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash
         "$h  $($_.FullName.Substring($root.Length + 1))"

@@ -155,19 +155,26 @@ NO_ANSWER_PROMPT = (
 
 
 def friendly_no_answer(question, lang):
-    """A short, human reply for messages with no match - with a strict fallback."""
+    """A short, human reply for messages with no match - with a strict fallback.
+    Returns (text, note); note says why the fixed text was used (shown only with show_details)."""
     fixed = msg("no_answer_message", lang)
-    if not CFG.get("friendly_no_answer") or CFG["answer_mode"] != "llm":
-        return fixed
+    if not CFG.get("friendly_no_answer"):
+        return fixed, "friendly_no_answer כבוי"
+    if CFG["answer_mode"] != "llm":
+        return fixed, "answer_mode הוא direct"
     prompt = NO_ANSWER_PROMPT + ("\nAnswer in English." if lang == "en" else "\nענה בעברית.")
     try:
-        text = kb.chat(CFG, prompt, question, max_tokens=70).strip()
-    except Exception:
-        return fixed
-    # Guardrails: short, no lists or numbers (a sign it started "answering"), must refer to the admin.
-    looks_safe = (0 < len(text) <= 220 and not re.search(r"\d|^\s*[-•*]", text, re.M)
-                  and re.search(r"מנהל|admin", text, re.I))
-    return text if looks_safe else fixed
+        text = kb.chat(CFG, prompt, question, max_tokens=90).strip()
+    except Exception as e:
+        return fixed, f"המודל לא זמין ({type(e).__name__})"
+    # Guardrails: short, no lists or numbers (a sign it started "answering"), points somewhere safe.
+    if not text or len(text) > 260:
+        return fixed, f"התשובה ארוכה מדי ({len(text)} תווים)"
+    if re.search(r"\d|^\s*[-•*]", text, re.M):
+        return fixed, "התשובה הכילה מספרים או רשימה"
+    if not re.search(r"מנהל|תמיכה|לנסח|לתאר|במילים אחרות|admin|support|rephrase|describe", text, re.I):
+        return fixed, "התשובה לא הפנתה למנהל או לניסוח מחדש"
+    return text, ""
 
 
 def log_question(question, best, score, outcome, searched=""):
@@ -266,7 +273,10 @@ def answer(question, history=None, preferred_lang=None, last_fault=None):
         suggestions = [{"id": e["id"], "symptom": e["symptom"], "score": round(s, 3)}
                        for s, e in top if s >= t - CFG["suggest_margin"]]
         log_question(question, best["id"], best_score, "אין תשובה", searched)
-        return {"answer": friendly_no_answer(question, lang), "outcome": "no_answer", "lang": lang,
+        text, note = friendly_no_answer(question, lang)
+        if note:
+            extra["note"] = "נוסח קבוע: " + note
+        return {"answer": text, "outcome": "no_answer", "lang": lang,
                 "score": round(best_score, 3), "suggestions": suggestions, "source": None, **extra}
 
     source = {"id": best["id"], "symptom": best["symptom"], "source": best["source"]}

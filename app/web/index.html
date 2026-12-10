@@ -109,6 +109,12 @@ async function ask(q) {
     history.push({role: 'assistant', text: said});
     if (res.source && (res.outcome === 'answered' || res.outcome === 'admin')) lastFault = res.source.id;
     else if (res.outcome !== 'chat' && res.outcome !== 'escalate') lastFault = null;
+    if (res.note && res.details) {
+      const nt = document.createElement('div');
+      nt.className = 'meta';
+      nt.textContent = res.note;
+      wait.appendChild(nt);
+    }
     if (res.searched && res.details) {
       const sr = document.createElement('div');
       sr.className = 'meta';

@@ -150,7 +150,8 @@ NO_ANSWER_PROMPT = (
     "כתוב תשובה של משפט אחד או שניים, חמה ואנושית, שמתייחסת למה שהוא כתב:\n"
     "- אמור בעדינות שאין לך פתרון או מידע על זה.\n"
     "- הצע לתאר את התקלה במילים אחרות, או לפנות למנהל המערכת.\n"
-    "אסור לענות על התוכן של השאלה, לתת עובדות, שלבים, הוראות או ניחושים. אל תזכיר תיעוד או מאגר."
+    "אסור לענות על התוכן של השאלה, לתת עובדות, שלבים, הוראות, המלצות, הצעות לאן לפנות מחוץ למערכת, או ניחושים.\n"
+    "אל תזכיר תיעוד או מאגר."
 )
 
 
@@ -176,6 +177,11 @@ def friendly_no_answer(question, lang):
         text = kb.chat(CFG, prompt, question, max_tokens=90).strip()
     except Exception as e:
         return fixed, f"המודל לא זמין ({type(e).__name__})"
+    # Keep only the first sentence - the polite "I don't have that" - and drop anything after it,
+    # where a small model tends to start giving outside advice ("check restaurant apps...").
+    first = re.split(r"(?<=[.!?])\s+", text, maxsplit=1)[0].strip()
+    if first:
+        text = first
     # Guardrails: short, no lists or numbers (a sign it started "answering"), points somewhere safe.
     if not text or len(text) > 260:
         return fixed, f"התשובה ארוכה מדי ({len(text)} תווים)"

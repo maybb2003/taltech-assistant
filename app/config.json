@@ -7,7 +7,7 @@
   "index_path": "data/index.json",
   "log_path": "data/questions_log.csv",
   "threshold": 0.7,
-  "suggest_margin": 0.15,
+  "suggest_margin": 0.08,
   "only_approved": false,
   "answer_mode": "llm",
   "rewrite": true,

@@ -116,13 +116,24 @@ def apply_synonyms(text, synonyms):
     return _WORD.sub(repl, text)
 
 
+# Everyday words that are spelled correctly even though the knowledge base doesn't use them -
+# never "correct" these (otherwise 'בבקשה' becomes 'בקשה').
+COMMON_WORDS = set("""
+בבקשה תודה סליחה שלום היי אוקיי אוקי בסדר נכון בדיוק אבל אולי עכשיו כבר עדיין שוב פעם כמה למה איך מתי איפה
+מישהו משהו מישהי אנחנו אתם אתן הם הן אותו אותה אותי אותך שלי שלך שלו שלה שלנו שלכם לבד ביחד מאוד ממש קצת
+יכול יכולה רוצה רוצים צריך צריכה אפשר אסור חייב חייבת עושה עושים עשיתי ניסיתי רואה רואים כותב כותבת
+אומר אומרת מבין מבינה יודע יודעת חושב חושבת היום אתמול מחר בוקר ערב לילה שבוע תמיד אף פעם כלום הכל
+please thanks thank sorry hello maybe already again still always never nothing everything something someone
+""".split())
+
+
 def fix_spelling(text, vocab, cutoff=0.8):
     """Replaces words that are not in the knowledge base with a very close word that is
     (for example 'אייפו' -> 'אייפון'). Short words and numbers are left alone."""
     def repl(m):
         w = m.group(0)
         lw = w.lower()
-        if len(lw) < 4 or lw in vocab or any(ch.isdigit() for ch in lw):
+        if len(lw) < 4 or lw in vocab or lw in COMMON_WORDS or any(ch.isdigit() for ch in lw):
             return w
         close = difflib.get_close_matches(lw, vocab, n=1, cutoff=cutoff)
         return close[0] if close else w

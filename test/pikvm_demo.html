@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>דמו – דף PiKVM עם כפתור עזרה</title>
+<style>
+  body { font-family: Arial, sans-serif; background:#22262e; color:#eee; margin:0; }
+  .bar { background:#111; padding:10px 16px; display:flex; gap:8px; align-items:center; }
+  .bar b { margin-left:auto; }
+  .screen { margin:24px auto; width:360px; height:420px; background:#000; border:1px solid #444; display:flex; align-items:center; justify-content:center; color:#777; }
+  .tests { max-width:720px; margin:0 auto; padding:0 16px 40px; }
+  .tests button { margin:4px; padding:8px 12px; font-size:14px; }
+  p { color:#aaa; font-size:14px; }
+</style>
+<!-- בדף האמיתי: אותה שורה, עם כתובת השרת של העוזר ומספר התא -->
+<script src="../app/web/taltech-help.js" data-assistant="http://localhost:8000/" data-cell="4" data-place="#toolbar"></script>
+</head>
+<body>
+<div class="bar" id="toolbar"><b>דמו של סרגל הכלים</b></div>
+<div class="screen">כאן היה מוצג הטלפון</div>
+<div class="tests">
+  <p>הדף הזה מדמה את דף ה-PiKVM, כדי לבדוק את כפתור העזרה בלי המערכת האמיתית.
+     צריך ש-start.bat ירוץ. לוחצים על תקלה אחת או יותר, ואז על "עזרה ?" בסרגל.</p>
+  <button onclick="new WebSocket('ws://127.0.0.1:9')">חיבור WebSocket שנופל</button>
+  <button onclick="console.error('GET https://10.1.5.4/api/streamer 503 (Service Unavailable)')">שגיאת 503</button>
+  <button onclick="console.error('net::ERR_CERT_AUTHORITY_INVALID')">בעיית תעודה</button>
+  <button onclick="TalTechHelp._setVideo({fps: 4, kbps: 150, loss_pct: 8})">וידאו איטי</button>
+  <button onclick="TalTechHelp._setVideo({fps: 0, kbps: 0})">וידאו קפוא</button>
+  <p>אחרי הלחיצה על "עזרה ?" נפתח חלון של העוזר. בחלון אפשר לכתוב "לא עובד" ולראות שהוא עונה לפי מה שקרה בדף.</p>
+</div>
+</body>
+</html>

@@ -27,6 +27,7 @@
   button { padding:0 20px; font-size:16px; border:0; border-radius:8px; background:var(--accent); color:#fff; cursor:pointer; min-height:44px; }
   button:disabled { opacity:.6; cursor:wait; }
   .chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; white-space:normal; }
+  .a.sys { background:#eef3fb; border-color:#c9d7ee; color:var(--muted); font-size:14px; }
   .chip { min-height:0; padding:6px 12px; font-size:14px; background:#fff; color:var(--accent); border:1px solid var(--accent); border-radius:16px; }
   .chip:hover { background:var(--accent); color:#fff; }
 </style>
@@ -67,6 +68,41 @@ let pending = [];  // suggestions from the last 'did you mean', for a plain 'yes
 const YES = /^(כן|כן כן|נכון|בדיוק|אכן|אוקיי|yes|yeah|yep|yup|correct|right)[.!]*$/i;
 let lang = null;  // set when the user asks for English / Hebrew
 let lastFault = null;  // the issue last answered, for "and if it doesn't work?"
+// Opened from the help button on the PiKVM page: errors and video numbers from that page
+// arrive after '#ctx=' and go with every question (see taltech-help.js).
+let page = null;
+function readPage() {
+  const m = location.hash.match(/^#ctx=(.+)$/);
+  if (!m) return;
+  try {
+    page = JSON.parse(decodeURIComponent(escape(atob(decodeURIComponent(m[1])))));
+  } catch (e) { page = null; }
+  history_replace();
+  if (!page) return;
+  const n = (page.events || []).length;
+  const parts = [];
+  if (n) parts.push(n + ' הודעות שגיאה');
+  if (page.video) parts.push('נתוני וידאו');
+  const info = add('a', 'קיבלתי מהדף שלך ' + (parts.join(' ו') || 'מידע') +
+    ' (בלי שום תוכן מהמסך של הטלפון). כך אוכל להבין מהר יותר מה קרה.');
+  info.classList.add('sys');
+  fetch('/api/diagnose', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({page: page})})
+    .then(r => r.json()).then(d => {
+      if (!d.id) return;
+      const h = add('a', d.hint);
+      const chips = document.createElement('div');
+      chips.className = 'chips';
+      const c = document.createElement('button');
+      c.type = 'button'; c.className = 'chip'; c.textContent = 'כן, הראה לי';
+      c.addEventListener('click', () => ask(d.symptom));
+      chips.appendChild(c);
+      h.appendChild(chips);
+      if (d.details) { const m2 = document.createElement('div'); m2.className = 'meta'; m2.textContent = 'זוהה בדף: ' + d.evidence; h.appendChild(m2); }
+    }).catch(() => {});
+}
+function history_replace() {  // drop the data from the address bar, so a refresh doesn't reuse it
+  try { window.history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+}
 
 async function ask(q) {
   // "yes" right after "did you mean": take the first suggestion - decided here, not by the model.
@@ -89,7 +125,7 @@ async function ask2(q) {
   const wait = add('a', '…');
   let follow = true;
   try {
-    const r = await fetch('/api/ask', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({question: q, history: sent, lang: lang, last_fault: lastFault})});
+    const r = await fetch('/api/ask', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({question: q, history: sent, lang: lang, last_fault: lastFault, page: page})});
     const res = await r.json();
     if (res.error) { wait.textContent = 'שגיאה: ' + res.error; return; }
     follow = nearBottom();  // if the user scrolled up to read, don't pull them down
@@ -131,6 +167,12 @@ async function ask2(q) {
       nt.textContent = res.note;
       wait.appendChild(nt);
     }
+    if (res.page && res.details) {
+      const pg = document.createElement('div');
+      pg.className = 'meta';
+      pg.textContent = 'זוהה בדף: ' + res.page;
+      wait.appendChild(pg);
+    }
     if (res.searched && res.details) {
       const sr = document.createElement('div');
       sr.className = 'meta';
@@ -140,7 +182,7 @@ async function ask2(q) {
     if (res.details && res.score !== null && res.score !== undefined) {
       const m = document.createElement('div');
       m.className = 'meta';
-      const how = {'llm intro': 'דיקטה', 'llm intro rejected': 'קבוע (דיקטה נפסל)', 'kb opening': 'מהמאגר', 'fixed intro': 'קבוע'};
+      const how = {'page': 'מהדף', 'llm intro': 'דיקטה', 'llm intro rejected': 'קבוע (דיקטה נפסל)', 'kb opening': 'מהמאגר', 'fixed intro': 'קבוע'};
       m.textContent = 'ציון התאמה: ' + res.score + (res.mode ? ' · משפט פתיחה: ' + (how[res.mode] || res.mode) : '');
       wait.appendChild(m);
     }
@@ -172,6 +214,8 @@ async function ask2(q) {
   });
   w.appendChild(s); w.appendChild(chips);
 })();
+readPage();
+window.addEventListener('hashchange', readPage);  // help clicked again while this window is open
 
 document.getElementById('f').addEventListener('submit', (ev) => {
   ev.preventDefault();

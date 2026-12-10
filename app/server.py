@@ -2,7 +2,9 @@
 
 GET  /             the test chat page (web/index.html)
 GET  /api/health   status of the service and the index
-POST /api/ask      {"question": "..."} -> answer, source, score
+POST /api/ask      {"question": "...", "page": {...}} -> answer, source, score
+POST /api/diagnose {"page": {...}} -> the fault the page's errors point to, if any
+GET  /help.js      the help button for the PiKVM page (same file as web/taltech-help.js)
 
 The Linux client can call /api/ask directly; the page is for testing.
 """
@@ -22,7 +24,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import kb  # noqa: E402
 
 CFG = kb.load_config()
-STATE = {"index": None, "vocab": set()}
+STATE = {"index": None, "vocab": set(), "patterns": None}
 
 # Greetings, thanks and "who are you" are answered without searching.
 # Order = priority when a message has more than one ("היי, מי אתה?" -> help).
@@ -358,7 +360,72 @@ def make_intro(question, fault, lang, use_llm=True):
     return fallback, "llm intro rejected", f"דיקטה נפסל ({why}): {raw.strip()[:200]}"
 
 
-def answer(question, history=None, preferred_lang=None, last_fault=None):
+# ---------- what the PiKVM page saw (taltech-help.js) ----------
+
+def page_patterns():
+    if STATE["patterns"] is None:
+        STATE["patterns"] = kb.load_page_patterns(CFG["kb_path"])
+    return STATE["patterns"]
+
+
+def clean_page(raw):
+    """Only the fields we expect, with size limits: the page is not trusted."""
+    if not isinstance(raw, dict):
+        return None
+    events = []
+    for e in (raw.get("events") or [])[:50]:
+        if isinstance(e, dict):
+            try:
+                ago = max(0, int(e.get("ago_s", 0)))
+            except (TypeError, ValueError):
+                ago = 0
+            events.append({"ago_s": ago, "kind": str(e.get("kind", ""))[:20], "msg": str(e.get("msg", ""))[:300]})
+    video = None
+    v = raw.get("video")
+    if isinstance(v, dict):
+        try:
+            video = {k: float(v.get(k) or 0) for k in ("fps", "kbps", "loss_pct")}
+        except (TypeError, ValueError):
+            video = None
+    if not events and not video:
+        return None
+    return {"cell": str(raw.get("cell", ""))[:20], "events": events, "video": video}
+
+
+def diagnose(page):
+    """The fault the page's own errors point to, or None. Known patterns first (most matches,
+    then most recent), then the video numbers. No language model involved - nothing to invent."""
+    if not page:
+        return None
+    entries = {e["id"]: e for e in STATE["index"]["entries"]}
+    found = {}
+    for ev in page["events"]:
+        for p in page_patterns():
+            if p["fault"] in entries and p["rx"].search(ev["msg"]):
+                hit = found.setdefault(p["fault"], {"n": 0, "ago": ev["ago_s"], "msg": ev["msg"]})
+                hit["n"] += 1
+                if ev["ago_s"] < hit["ago"]:
+                    hit["ago"], hit["msg"] = ev["ago_s"], ev["msg"]
+    if found:
+        fid, hit = sorted(found.items(), key=lambda kv: (-kv[1]["n"], kv[1]["ago"]))[0]
+        when = f"לפני {hit['ago'] // 60} דקות" if hit["ago"] >= 120 else "בדקות האחרונות"
+        evidence = f"{hit['msg']} ({when}" + (f", {hit['n']} פעמים)" if hit["n"] > 1 else ")")
+        return {"id": fid, "entry": entries[fid], "evidence": evidence}
+    v, chk = page["video"], CFG.get("page_checks", {})
+    if v:
+        fid = None
+        if v["fps"] <= 0 and chk.get("frozen_video_fault"):
+            fid = chk["frozen_video_fault"]
+        elif (v["fps"] < chk.get("low_fps", 10) or v["kbps"] < chk.get("low_kbps", 200)
+              or v["loss_pct"] > chk.get("high_loss_pct", 5)):
+            fid = chk.get("slow_video_fault")
+        if fid in entries:
+            evidence = f"וידאו: {v['fps']:.0f} תמונות לשנייה, {v['kbps']:.0f} kbps, אובדן {v['loss_pct']:.0f}%"
+            return {"id": fid, "entry": entries[fid], "evidence": evidence}
+    return None
+
+
+def answer(question, history=None, preferred_lang=None, last_fault=None, page=None):
     index = STATE["index"]
     # Hebrew keyboards can add invisible direction marks; they break pattern matching.
     question = re.sub(r"[\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]", "", question).strip()
@@ -421,6 +488,15 @@ def answer(question, history=None, preferred_lang=None, last_fault=None):
     best_score, best = top[0]
     t = CFG["threshold"]
 
+    diag = diagnose(page)
+    # The page's evidence wins unless the user clearly described something else: a vague
+    # "לא עובד" matches some fault weakly, and the page knows better.
+    if diag and (best_score < t + CFG.get("page_wins_below", 0.1)
+                 or any(e["id"] == diag["id"] for _, e in top)):
+        prefix = msg("page_detected", lang).format(symptom=diag["entry"]["symptom"])
+        return answer_fault(diag["entry"], question, lang, 1.0, "זוהה בדף: " + diag["evidence"],
+                            {**extra, "page": diag["evidence"]}, prefix=prefix)
+
     if best_score < t:
         floor = max(t - CFG["suggest_margin"], best_score - 0.04)  # only ones close to the best
         suggestions = [{"id": e["id"], "symptom": e["symptom"], "score": round(s, 3)}
@@ -435,10 +511,16 @@ def answer(question, history=None, preferred_lang=None, last_fault=None):
         return {"answer": text, "outcome": "no_answer", "lang": lang,
                 "score": round(best_score, 3), "suggestions": suggestions, "source": None, **extra}
 
-    return answer_fault(best, question, lang, best_score, searched, extra)
+    res = answer_fault(best, question, lang, best_score, searched, extra)
+    if diag and diag["id"] != best["id"]:
+        res["answer"] += "\n\n" + msg("page_also", lang).format(symptom=diag["entry"]["symptom"], id=diag["id"])
+        res["page"] = diag["evidence"]
+    elif diag:
+        res["page"] = diag["evidence"]
+    return res
 
 
-def answer_fault(best, question, lang, best_score, searched, extra, use_llm=True):
+def answer_fault(best, question, lang, best_score, searched, extra, use_llm=True, prefix=None):
     """The reply for one matched fault: admin referral, or the exact steps with an opening line."""
     source = {"id": best["id"], "symptom": best["symptom"], "source": best["source"]}
 
@@ -458,7 +540,11 @@ def answer_fault(best, question, lang, best_score, searched, extra, use_llm=True
     else:
         steps = best["steps"]
     source["steps"] = steps
-    intro, mode, why = make_intro(question, best, lang, use_llm)
+    if prefix:  # the page already told us what's wrong; say so instead of a generic opening
+        tail = random.choice(CFG["english"]["intro_tails"] if lang == "en" else CFG["intro_tails"])
+        intro, mode, why = f"{prefix} {tail[:1].upper()}{tail[1:]}", "page", ""
+    else:
+        intro, mode, why = make_intro(question, best, lang, use_llm)
     if why:
         extra = {**extra, "note": why}
     text = (intro + "\n\n" if intro else "") + steps
@@ -488,6 +574,9 @@ class Handler(BaseHTTPRequestHandler):
                 with open(logo, "rb") as f:
                     return self._send(200, f.read(), "image/png")
             return self._send(404, {"error": "no logo"})
+        if self.path == "/help.js":
+            with open(os.path.join(kb.APP_DIR, "web", "taltech-help.js"), "rb") as f:
+                return self._send(200, f.read(), "text/javascript; charset=utf-8", no_cache=True)
         if self.path == "/api/health":
             idx = STATE["index"]
             return self._send(200, {"ok": True, "entries": len(idx["entries"]), "built": idx["built"],
@@ -495,11 +584,19 @@ class Handler(BaseHTTPRequestHandler):
         self._send(404, {"error": "not found"})
 
     def do_POST(self):
-        if self.path != "/api/ask":
+        if self.path not in ("/api/ask", "/api/diagnose"):
             return self._send(404, {"error": "not found"})
         try:
-            n = int(self.headers.get("Content-Length", 0))
+            n = min(int(self.headers.get("Content-Length", 0)), 200_000)
             body = json.loads(self.rfile.read(n).decode("utf-8") or "{}")
+            page = clean_page(body.get("page"))
+            if self.path == "/api/diagnose":
+                d = diagnose(page)
+                if not d:
+                    return self._send(200, {})
+                return self._send(200, {"id": d["id"], "symptom": d["entry"]["symptom"], "evidence": d["evidence"],
+                                        "hint": msg("page_hint", "he").format(symptom=d["entry"]["symptom"]),
+                                        "details": bool(CFG.get("show_details", True))})
             q = str(body.get("question", "")).strip()[:1000]
             if not q:
                 return self._send(400, {"error": "שאלה ריקה"})
@@ -508,7 +605,7 @@ class Handler(BaseHTTPRequestHandler):
                 history = []
             pref = body.get("lang") if body.get("lang") in ("he", "en") else None
             last = str(body.get("last_fault") or "")[:20] or None
-            res = answer(q, history[-20:], pref, last)
+            res = answer(q, history[-20:], pref, last, page)
             res["details"] = bool(CFG.get("show_details", True))
             self._send(200, res)
         except Exception as e:
@@ -529,6 +626,7 @@ def main():
             print(f"אזהרה: {e}\nהעוזר יעלה בכל זאת, ויציג את שלבי התיעוד ישירות עד שהמודל יעלה.")
     STATE["index"], rebuilt = kb.load_or_build_index(CFG)
     STATE["vocab"] = kb.vocabulary(STATE["index"]["entries"])
+    STATE["patterns"] = kb.load_page_patterns(CFG["kb_path"])
     print(("נבנה אינדקס חדש" if rebuilt else "האינדקס עדכני") + f": {len(STATE['index']['entries'])} תקלות")
     srv = ThreadingHTTPServer((CFG["app_host"], CFG["app_port"]), Handler)
     print(f"העוזר פועל: http://127.0.0.1:{CFG['app_port']}  (לעצירה: Ctrl+C)")

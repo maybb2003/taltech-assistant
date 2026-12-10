@@ -86,7 +86,9 @@
     "intro_tails": [
       "here's what you can do:",
       "let's try to fix it:"
-    ]
+    ],
+    "page_detected": "From what I saw on your page, the problem seems to be: {symptom}.",
+    "page_also": "Note: your page also shows another issue: {symptom} ({id})."
   },
   "hebrew_switched": "בשמחה, אמשיך בעברית. מה הבעיה?",
   "not_helped_message": "אם השלבים לא עזרו, כדאי לפנות למנהל המערכת. ציין את מספר התקלה {id} ומה כבר ניסית, כך יהיה לו קל יותר לעזור.",
@@ -131,5 +133,16 @@
   "intro_tails": [
     "הנה מה שאפשר לעשות:",
     "בוא ננסה לפתור את זה:"
-  ]
+  ],
+  "page_checks": {
+    "low_fps": 10,
+    "low_kbps": 200,
+    "high_loss_pct": 5,
+    "slow_video_fault": "T031",
+    "frozen_video_fault": "T003"
+  },
+  "page_detected": "לפי מה שראיתי בדף שלך, נראה שהבעיה היא: {symptom}.",
+  "page_also": "שים לב: בדף שלך זוהתה גם תקלה נוספת: {symptom} ({id}).",
+  "page_hint": "שמתי לב לבעיה בדף שלך: {symptom}. רוצה לראות מה לעשות?",
+  "page_wins_below": 0.1
 }

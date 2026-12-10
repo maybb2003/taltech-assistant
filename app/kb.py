@@ -72,6 +72,31 @@ def load_faults(path, only_approved=False):
     return faults
 
 
+def load_page_patterns(path):
+    """Optional sheet "דפוסי לוג": text that shows up in the page's errors -> the fault it points to.
+    A pattern is a regular expression (case ignored); if it isn't a valid one, it's matched as plain text."""
+    wb = load_workbook(path, read_only=True, data_only=True)
+    if "דפוסי לוג" not in wb.sheetnames:
+        return []
+    ws = wb["דפוסי לוג"]
+    header = [str(c.value).strip() if c.value is not None else "" for c in ws[1]]
+    if "דפוס" not in header or "תקלה" not in header:
+        raise ValueError("בגיליון 'דפוסי לוג' צריכות להיות העמודות: דפוס, תקלה")
+    ip, it = header.index("דפוס"), header.index("תקלה")
+    out = []
+    for row in ws.iter_rows(min_row=2, values_only=True):
+        pat = str(row[ip] or "").strip() if ip < len(row) else ""
+        fid = str(row[it] or "").strip() if it < len(row) else ""
+        if not pat or not fid:
+            continue
+        try:
+            rx = re.compile(pat, re.I)
+        except re.error:
+            rx = re.compile(re.escape(pat), re.I)
+        out.append({"pattern": pat, "rx": rx, "fault": fid})
+    return out
+
+
 def load_tests(path):
     wb = load_workbook(path, read_only=True, data_only=True)
     return list(_rows(wb["שאלות בדיקה"], TEST_COLS))

@@ -63,6 +63,23 @@ for q, pref, want in LANG:
 for t in INTRO_OK:
     if server._INTRO_BAD.search(t):
         print("opening line wrongly rejected:", t, "->", server._INTRO_BAD.search(t).group(0)); fails += 1
+# What the PiKVM page sent -> the fault it points to (no model needed)
+server.STATE["index"] = {"entries": server.kb.load_faults(server.CFG["kb_path"])}
+PAGE = [
+    ({"events": [{"ago_s": 5, "msg": "WebSocket closed code=1006"}]}, "T040"),
+    ({"events": [{"ago_s": 5, "msg": "GET https://<ip>/api/streamer 503 (Service Unavailable)"}]}, "T013"),
+    ({"events": [{"ago_s": 5, "msg": "net::ERR_CERT_AUTHORITY_INVALID"}]}, "T007"),
+    ({"events": [], "video": {"fps": 4, "kbps": 150, "loss_pct": 8}}, "T031"),
+    ({"events": [], "video": {"fps": 0, "kbps": 0}}, "T003"),
+    ({"events": [], "video": {"fps": 30, "kbps": 950, "loss_pct": 0}}, None),
+    ({"events": [{"ago_s": 5, "msg": "favicon.ico 404"}]}, None),
+    ("not a dict", None),
+    ({"events": "junk", "video": {"fps": "x"}}, None),
+]
+for raw, want in PAGE:
+    d = server.diagnose(server.clean_page(raw))
+    if (d and d["id"]) != want:
+        print("page:", raw, "->", d and d["id"], "expected", want); fails += 1
 for t in DICTA_RAW:
     t = server.first_sentence(t)
     if server._INTRO_BAD.search(t) or len(t) > 160:
@@ -70,6 +87,6 @@ for t in DICTA_RAW:
 for t in INTRO_BAD:
     if not server._INTRO_BAD.search(t):
         print("opening line should be rejected:", t); fails += 1
-total = len(DICTA_RAW) + len(LANG) + len(INTRO_OK) + len(INTRO_BAD) + len(BLOCK) + len(ALLOW) + len(NOT_HELPED) + len(NEW_QUESTION) + len(SMALL_TALK) + len(NOT_SMALL_TALK)
+total = len(PAGE) + len(DICTA_RAW) + len(LANG) + len(INTRO_OK) + len(INTRO_BAD) + len(BLOCK) + len(ALLOW) + len(NOT_HELPED) + len(NEW_QUESTION) + len(SMALL_TALK) + len(NOT_SMALL_TALK)
 print(f"{total - fails}/{total} passed")
 sys.exit(1 if fails else 0)

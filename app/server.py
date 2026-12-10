@@ -27,6 +27,9 @@ STATE = {"index": None, "vocab": set()}
 # Greetings, thanks and "who are you" are answered without searching.
 # Order = priority when a message has more than one ("היי, מי אתה?" -> help).
 SMALL_TALK = [
+    ("why_no_actions", r"למה (?:אתה )?(?:לא|אי אפשר)(?: יכול| מסוגל)?(?: פשוט)? (?:לבצע|לעשות|לתקן|לפתור)[^?]*|"
+                       r"(?:תעשה|תבצע|תתקן) (?:את זה )?(?:בשבילי|לבד|במקומי)|"
+                       r"why (?:can't|don't|cannot) you (?:do|fix|perform)[^?]*|can you (?:do|fix) it for me"),
     ("lang_en", r"(?:in )?english(?: please| pls)?|(?:can you |please )?(?:answer|reply|speak|write) (?:in )?english|באנגלית(?: בבקשה)?|אנגלית"),
     ("lang_he", r"(?:in )?hebrew(?: please)?|בעברית(?: בבקשה)?|עברית(?: בבקשה)?|תענה בעברית"),
     ("help", r"מי אתה|מה אתה (?:יודע|יכול)(?: לעשות)?|מה אתה|מה את|"
@@ -94,6 +97,7 @@ SYSTEM_PROMPT = (
     "כללים:\n"
     "- ענה רק עם השלבים שמופיעים בתיעוד שלמטה, באותו סדר. אל תוסיף שלבים, רכיבים או הסברים משלך.\n"
     "- אל תציע פעולות שלא כתובות בתיעוד, ובמיוחד לא איפוס או מחיקה.\n"
+    "- פתח במשפט קצר וחם אחד שמראה שהבנת מה המשתמש תיאר, במילים שלו. אחר כך השלבים.\n"
     "- תשובה קצרה, בשפה שבה נשאלה השאלה.\n"
     "- אל תזכיר תיעוד, מאגר או מקורות. דבר ישירות אל המשתמש.\n\n"
     "תיעוד:\n"
@@ -139,6 +143,31 @@ def standalone_question(question, history):
     out = out.splitlines()[0].strip() if out.strip() else ""
     out = out.removeprefix("שאלה מלאה:").strip().strip('"\'״׳').strip()
     return out if 0 < len(out) <= 300 else question
+
+
+NO_ANSWER_PROMPT = (
+    "אתה עוזר תמיכה של מערכת טל-טק. המשתמש כתב משהו שאין לך עליו מידע.\n"
+    "כתוב תשובה של משפט אחד או שניים, חמה ואנושית, שמתייחסת למה שהוא כתב:\n"
+    "- אמור בעדינות שאין לך פתרון או מידע על זה.\n"
+    "- הצע לתאר את התקלה במילים אחרות, או לפנות למנהל המערכת.\n"
+    "אסור לענות על התוכן של השאלה, לתת עובדות, שלבים, הוראות או ניחושים. אל תזכיר תיעוד או מאגר."
+)
+
+
+def friendly_no_answer(question, lang):
+    """A short, human reply for messages with no match - with a strict fallback."""
+    fixed = msg("no_answer_message", lang)
+    if not CFG.get("friendly_no_answer") or CFG["answer_mode"] != "llm":
+        return fixed
+    prompt = NO_ANSWER_PROMPT + ("\nAnswer in English." if lang == "en" else "\nענה בעברית.")
+    try:
+        text = kb.chat(CFG, prompt, question, max_tokens=70).strip()
+    except Exception:
+        return fixed
+    # Guardrails: short, no lists or numbers (a sign it started "answering"), must refer to the admin.
+    looks_safe = (0 < len(text) <= 220 and not re.search(r"\d|^\s*[-•*]", text, re.M)
+                  and re.search(r"מנהל|admin", text, re.I))
+    return text if looks_safe else fixed
 
 
 def log_question(question, best, score, outcome, searched=""):
@@ -196,6 +225,8 @@ def not_helped(text):
 
 def answer(question, history=None, preferred_lang=None, last_fault=None):
     index = STATE["index"]
+    # Hebrew keyboards can add invisible direction marks; they break pattern matching.
+    question = re.sub(r"[\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]", "", question).strip()
     kind, rest = small_talk(question)
     if kind in ("lang_en", "lang_he"):
         preferred_lang = "en" if kind == "lang_en" else "he"
@@ -235,7 +266,7 @@ def answer(question, history=None, preferred_lang=None, last_fault=None):
         suggestions = [{"id": e["id"], "symptom": e["symptom"], "score": round(s, 3)}
                        for s, e in top if s >= t - CFG["suggest_margin"]]
         log_question(question, best["id"], best_score, "אין תשובה", searched)
-        return {"answer": msg("no_answer_message", lang), "outcome": "no_answer", "lang": lang,
+        return {"answer": friendly_no_answer(question, lang), "outcome": "no_answer", "lang": lang,
                 "score": round(best_score, 3), "suggestions": suggestions, "source": None, **extra}
 
     source = {"id": best["id"], "symptom": best["symptom"], "source": best["source"]}
@@ -272,10 +303,12 @@ def answer(question, history=None, preferred_lang=None, last_fault=None):
 
 
 class Handler(BaseHTTPRequestHandler):
-    def _send(self, code, body, ctype="application/json; charset=utf-8"):
+    def _send(self, code, body, ctype="application/json; charset=utf-8", no_cache=False):
         data = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False).encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", ctype)
+        if no_cache:
+            self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
@@ -283,7 +316,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path in ("/", "/index.html"):
             with open(os.path.join(kb.APP_DIR, "web", "index.html"), "rb") as f:
-                return self._send(200, f.read(), "text/html; charset=utf-8")
+                return self._send(200, f.read(), "text/html; charset=utf-8", no_cache=True)
         if self.path == "/logo.png":
             # Optional unit emblem - kept out of git (see .gitignore).
             logo = os.path.join(kb.APP_DIR, "web", "logo.png")

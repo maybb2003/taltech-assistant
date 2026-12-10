@@ -38,6 +38,10 @@
     "bye": [
       "יום טוב! אני כאן אם תצטרך עוד משהו.",
       "להתראות, בהצלחה!"
+    ],
+    "why_no_actions": [
+      "מטעמי אבטחה אני רק ממליץ: אני לא מבצע פעולות במערכת ולא נוגע בטלפונים. אבל אני יכול להסביר לך בדיוק מה לעשות, צעד אחרי צעד. מה הבעיה?",
+      "אני בנוי כעוזר שממליץ ולא מבצע, כדי שאף פעולה לא תקרה במערכת בלי שאדם החליט עליה. ספר לי מה לא עובד, ואסביר איך לפתור."
     ]
   },
   "english": {
@@ -62,6 +66,9 @@
       "bye": [
         "Have a good day! I'm here if you need me.",
         "Bye, good luck!"
+      ],
+      "why_no_actions": [
+        "For security reasons I only advise: I don't perform actions in the system or touch the phones. But I can walk you through exactly what to do, step by step. What's the problem?"
       ]
     },
     "switched": "Sure, I'll answer in English from now on. What seems to be the problem?",
@@ -94,5 +101,6 @@
     "cellphone": "phone",
     "mobile": "phone",
     "cell": "phone"
-  }
+  },
+  "friendly_no_answer": true
 }

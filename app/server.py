@@ -301,7 +301,7 @@ _INTRO_BAD = re.compile(
     # Whole words only: "בוא ננסה לפתור" is fine, "נסה לנתק" is advice.
     r"\d|(?<![\u0590-\u05FF])(?:ו?(?:בדוק|בדקו|נבדוק|נסה|נסו|ודא|תוודא))(?![\u0590-\u05FF])|"
     r"כנראה|ייתכן|יכול להיות|בגלל|כי ה|המשתמש|"
-    r"check|try |make sure|because|probably|might be|the user", re.I)
+    r"\bcheck\b|\btry\b(?! to fix)|make sure|because|probably|might be|the user", re.I)
 
 
 def make_intro(question, fault, lang, use_llm=True):
@@ -315,25 +315,33 @@ def make_intro(question, fault, lang, use_llm=True):
     fixed = random.choice(CFG["english"]["intros"] if en else CFG["intros"])
     if CFG["answer_mode"] != "llm" or not use_llm:
         if opening:
-            return f"{opening} {tail[:1].upper()}{tail[1:]}", "kb opening"
-        return fixed, "fixed intro"
+            return f"{opening} {tail[:1].upper()}{tail[1:]}", "kb opening", ""
+        return fixed, "fixed intro", ""
     # If Dicta's line is rejected, use a neutral line: the fault's own opening describes the
     # whole fault ("keyboard and mouse") and may not match what this user said ("keyboard").
     fallback = fixed
     try:
-        text = kb.chat(CFG, INTRO_PROMPT_EN if en else INTRO_PROMPT,
-                       ("User: " if en else "משתמש: ") + question + ("\nOpening:" if en else "\nפתיחה:"),
-                       max_tokens=50).strip()
+        raw = kb.chat(CFG, INTRO_PROMPT_EN if en else INTRO_PROMPT,
+                      ("User: " if en else "משתמש: ") + question + ("\nOpening:" if en else "\nפתיחה:"),
+                      max_tokens=60)
     except Exception as e:
-        return fallback, f"model down ({type(e).__name__})"
-    text = (text.splitlines() or [""])[0].strip().strip("'\"")
-    text = re.sub(r"^(?:פתיחה|Opening)\s*:\s*", "", text)
-    if not text.endswith(":"):
+        return fallback, f"model down ({type(e).__name__})", ""
+    # First real line; the model sometimes starts with an empty line or a bare "פתיחה:".
+    lines = [re.sub(r"^(?:פתיחה|Opening)\s*:\s*", "", l.strip()).strip("'\" ") for l in raw.splitlines()]
+    text = next((l for l in lines if l), "")
+    if text and not text.endswith(":"):
         text = text.rstrip(".!, ") + ":"
-    hebrew_ok = en or bool(re.search(r"[\u0590-\u05FF]", text))
-    if not (12 <= len(text) <= 120) or _INTRO_BAD.search(text) or not hebrew_ok:
-        return fallback, "llm intro rejected"
-    return text, "llm intro"
+    bad = _INTRO_BAD.search(text)
+    if not (12 <= len(text) <= 160):
+        why = f"אורך {len(text)}"
+    elif bad:
+        why = f"המילה '{bad.group(0).strip()}'"
+    elif not en and not re.search(r"[\u0590-\u05FF]", text):
+        why = "לא בעברית"
+    else:
+        return text, "llm intro", ""
+    print(f"[intro rejected] {why}: {raw!r}")
+    return fallback, "llm intro rejected", f"דיקטה נפסל ({why}): {raw.strip()[:200]}"
 
 
 def answer(question, history=None, preferred_lang=None, last_fault=None):
@@ -436,7 +444,9 @@ def answer_fault(best, question, lang, best_score, searched, extra, use_llm=True
     else:
         steps = best["steps"]
     source["steps"] = steps
-    intro, mode = make_intro(question, best, lang, use_llm)
+    intro, mode, why = make_intro(question, best, lang, use_llm)
+    if why:
+        extra = {**extra, "note": why}
     text = intro + "\n\n" + steps
     log_question(question, best["id"], best_score, "נענתה", searched)
     return {"answer": text, "outcome": "answered", "mode": mode, "lang": lang,

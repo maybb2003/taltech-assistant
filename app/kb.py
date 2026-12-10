@@ -260,7 +260,15 @@ def prefer_self_help(top):
     return top
 
 
-def rank(index, qvec, k=3):
-    scored = [(max(dot(qvec, v) for v in e["vectors"]), e) for e in index["entries"]]
+def rank(index, qvec, k=3, combined_weight=0.0):
+    """Score of a fault = its best-matching phrasing. With combined_weight > 0 the score is
+    blended with the whole-fault vector (the last one), so a single short, generic phrasing
+    can't carry an unrelated question over the threshold on its own."""
+    w = combined_weight or 0.0
+
+    def score(e):
+        best = max(dot(qvec, v) for v in e["vectors"])
+        return best if not w else (1 - w) * best + w * dot(qvec, e["vectors"][-1])
+    scored = [(score(e), e) for e in index["entries"]]
     scored.sort(key=lambda t: t[0], reverse=True)
     return scored[:k]

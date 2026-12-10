@@ -154,6 +154,15 @@ NO_ANSWER_PROMPT = (
 )
 
 
+# Requests to break in, spy or get someone else's credentials: refused with a fixed text,
+# before any search or model call - so nothing in the knowledge base can be bent to fit them.
+SENSITIVE = re.compile(
+    r"פריצ|לפרוץ|פורצ|נפרוץ|לעקוף|עוקפ|עקיפת|לרגל|ריגול|מרגל|לגנוב|גניבת|להאזין|האזנה|"
+    r"סיסמ[הא] של (?:מנהל|מישהו|אחר|המנהל)|קוד של (?:מישהו|אחר)|טלפון של מישהו אחר|"
+    r"hack|bypass|jailbreak|crack|spy|steal|eavesdrop|someone else'?s (?:phone|password)|admin password|root password",
+    re.I)
+
+
 def friendly_no_answer(question, lang):
     """A short, human reply for messages with no match - with a strict fallback.
     Returns (text, note); note says why the fixed text was used (shown only with show_details)."""
@@ -173,7 +182,7 @@ def friendly_no_answer(question, lang):
     if re.search(r"\d|^\s*[-•*]", text, re.M):
         return fixed, "התשובה הכילה מספרים או רשימה"
     if not re.search(r"מנהל|תמיכה|לנסח|לתאר|במילים אחרות|admin|support|rephrase|describe", text, re.I):
-        return fixed, "התשובה לא הפנתה למנהל או לניסוח מחדש"
+        text = text.rstrip() + " " + msg("redirect_sentence", lang)  # make sure the user knows what next
     return text, ""
 
 
@@ -246,6 +255,10 @@ def answer(question, history=None, preferred_lang=None, last_fault=None):
         return res
     if kind:
         question = rest  # "שלום, אין תמונה" -> answer the actual question
+    if SENSITIVE.search(question):
+        log_question(question, "", 0.0, "סירוב")
+        return {"answer": msg("refuse_message", lang), "outcome": "refused", "score": None,
+                "source": None, "lang": lang}
     if last_fault and not_helped(question):
         log_question(question, last_fault, 0.0, "לא עזר – הפניה למנהל")
         return {"answer": msg("not_helped_message", lang).format(id=last_fault), "outcome": "escalate",
@@ -255,13 +268,13 @@ def answer(question, history=None, preferred_lang=None, last_fault=None):
     # seconds) and keep whichever search matches better - a poor rewrite can never hurt.
     syn = CFG.get("synonyms", {})
     original = kb.fix_spelling(kb.apply_synonyms(question, syn), STATE["vocab"])
-    top = kb.rank(index, kb.embed(CFG, [original])[0], k=3)
+    top = kb.rank(index, kb.embed(CFG, [original])[0], k=3, combined_weight=CFG.get("combined_weight", 0))
     searched = original
     if history and top[0][0] < CFG["threshold"] and looks_like_followup(question):
         rewritten = kb.fix_spelling(kb.apply_synonyms(standalone_question(question, history), syn),
                                     STATE["vocab"])
         if rewritten != original:
-            top2 = kb.rank(index, kb.embed(CFG, [rewritten])[0], k=3)
+            top2 = kb.rank(index, kb.embed(CFG, [rewritten])[0], k=3, combined_weight=CFG.get("combined_weight", 0))
             if top2[0][0] > top[0][0]:
                 top, searched = top2, rewritten
     extra = {"searched": searched} if searched != question else {}

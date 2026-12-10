@@ -39,7 +39,7 @@ bin/llama/      (empty) llama.cpp goes here
 models/         (empty) the two .gguf models go here
 python/         (empty) portable Python goes here
 test/           mock model server for development
-start.bat  stop.bat  evaluate.bat  run_app.bat
+start.bat  stop.bat  evaluate.bat  run_app.bat  benchmark.bat
 ```
 
 </div>
@@ -270,6 +270,7 @@ bash start_mac.sh
 | `app/vendor/` | ספריית openpyxl לקריאת אקסל, מצורפת כי בשרת אין אינטרנט. אין לערוך אותה. |
 | `start.bat` | מפעיל את שני המודלים ואת העוזר |
 | `run_app.bat` | מפעיל מחדש רק את העוזר, בלי המודלים (לפיתוח) |
+| `benchmark.bat`, `test/benchmark.py` | בדיקת מהירות על השרת. הוראות מלאות לבודק נמצאות ב-`SPEED_TEST.md` |
 | `start_mac.sh`, `stop_mac.sh` | הפעלה ועצירה לפיתוח על מק או לינוקס |
 | `prepare/` | הכנה במחשב עם אינטרנט ובדיקת שלמות הקבצים |
 | `test/mock_llama.py` | שרת דמה שמחליף את המודלים בבדיקות |

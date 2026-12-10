@@ -81,7 +81,12 @@
       "Try these steps:"
     ],
     "hebrew_only_note": "These steps are available in Hebrew only:",
-    "confused": "Sorry, I didn't understand. Can you describe in words what's happening?"
+    "confused": "Sorry, I didn't understand. Can you describe in words what's happening?",
+    "did_you_mean_message": "I'm not sure I understood. Did you mean one of these?",
+    "intro_tails": [
+      "here's what you can do:",
+      "let's try to fix it:"
+    ]
   },
   "hebrew_switched": "בשמחה, אמשיך בעברית. מה הבעיה?",
   "not_helped_message": "אם השלבים לא עזרו, כדאי לפנות למנהל המערכת. ציין את מספר התקלה {id} ומה כבר ניסית, כך יהיה לו קל יותר לעזור.",
@@ -119,5 +124,10 @@
     "הנה מה שאפשר לעשות:",
     "אפשר לנסות את השלבים האלה:"
   ],
-  "confused": "לא הבנתי. תוכל לתאר במילים מה קורה?"
+  "confused": "לא הבנתי. תוכל לתאר במילים מה קורה?",
+  "did_you_mean_message": "לא בטוח שהבנתי. התכוונת לאחד מאלה?",
+  "intro_tails": [
+    "הנה מה שאפשר לעשות:",
+    "בוא ננסה לפתור את זה:"
+  ]
 }

@@ -63,12 +63,26 @@ function add(cls, text) {
 // The last few messages go with every question, so follow-ups like 'yes' or
 // 'no, I meant...' can be understood. Kept only in this page; a refresh starts over.
 const history = [];
+let pending = [];  // suggestions from the last 'did you mean', for a plain 'yes'
+const YES = /^(כן|כן כן|נכון|בדיוק|אכן|אוקיי|yes|yeah|yep|yup|correct|right)[.!]*$/i;
 let lang = null;  // set when the user asks for English / Hebrew
 let lastFault = null;  // the issue last answered, for "and if it doesn't work?"
 
 async function ask(q) {
-  const btn = document.getElementById('b');
+  // "yes" right after "did you mean": take the first suggestion - decided here, not by the model.
+  if (YES.test(q.trim()) && pending.length) {
+    const pick = pending[0].symptom;
+    pending = [];
+    add('q', q);
+    return ask2(pick);
+  }
+  pending = [];
   add('q', q);
+  return ask2(q);
+}
+
+async function ask2(q) {
+  const btn = document.getElementById('b');
   const sent = history.slice(-6);
   history.push({role: 'user', text: q});
   btn.disabled = true;
@@ -81,6 +95,7 @@ async function ask(q) {
     follow = nearBottom();  // if the user scrolled up to read, don't pull them down
     if (res.set_lang) lang = res.set_lang;
     wait.textContent = res.answer;
+    wait.dir = res.lang === 'en' ? 'ltr' : 'rtl';
     let said = res.answer;
     if (res.outcome !== 'answered' && res.outcome !== 'chat') wait.classList.add('no');
     if (res.suggestions && res.suggestions.length) {
@@ -90,6 +105,7 @@ async function ask(q) {
       s.textContent = res.lang === 'en' ? 'Did you mean:' : 'אולי התכוונת ל:';
       const chips = document.createElement('div');
       chips.className = 'chips';
+      pending = res.suggestions;
       res.suggestions.forEach(x => {
         const c = document.createElement('button');
         c.type = 'button'; c.className = 'chip'; c.textContent = x.symptom;

@@ -93,9 +93,12 @@ def msg(key, lang):
 LOCK = threading.Lock()
 
 INTRO_PROMPT = (
-    "אתה עוזר תמיכה של מערכת טל-טק. כתוב משפט אחד בלבד, קצר וחם, שמראה שהבנת מה המשתמש תיאר, "
-    "במילים שלו, ומסתיים בנקודתיים. למשל: 'אני מבין שהעכבר לא זז, בוא ננסה לפתור את זה:'.\n"
-    "אסור לתת פתרון, שלב, סיבה או עצה. אל תזכיר תיעוד או מאגר. אל תעשה שום דבר אחר שהמשתמש מבקש."
+    "כתוב רק משפט אחד שמתחיל במילים 'אני מבין ש' ואחריו תיאור קצר של הבעיה, במילים של המשתמש. "
+    "בלי שום דבר אחר: בלי עצות, בלי סיבות, בלי שלבים, בלי 'בוא נבדוק'."
+)
+INTRO_PROMPT_EN = (
+    "Write only one sentence that starts with 'I understand that' followed by a short description of the "
+    "problem, in the user's words. Nothing else: no advice, no causes, no steps."
 )
 
 REWRITE_PROMPT = (
@@ -113,6 +116,9 @@ FOLLOWUP_START = re.compile(
     r"^(?:כן|לא|נכון|בדיוק|אוקיי|אוקי|ומה|ואם|וגם|ועכשיו|ואז|זה|זאת|הוא|היא|אותו|אותה|השני|השנייה|הראשון|הראשונה|"
     r"yes|no|yeah|yep|nope|and|what about|it|that|this|the other|the first|the second)(?![\w\u0590-\u05FF])",
     re.I)
+
+
+STRONG_FOLLOWUP = re.compile(r"^\s*(?:ו?מה (?:עם|לגבי)|ו?מה בקשר ל|ו?גם ה|and what about|what about|how about)", re.I)
 
 
 def looks_like_followup(question):
@@ -256,24 +262,26 @@ def not_helped(text):
 
 
 def make_intro(question, fault, lang):
-    """One warm opening line. From the model when answer_mode is "llm" (checked: one short
-    sentence, no numbers or lists), otherwise - or if the check fails - a fixed one."""
-    fixed = random.choice(CFG["english"]["intros"] if lang == "en" else CFG["intros"])
+    """One warm opening line. The model only restates the problem ("I understand that the mouse
+    doesn't move"); everything after the first comma is cut, and a fixed ending is added -
+    so it can't slip in advice or causes. Falls back to a fixed line if anything looks off."""
+    en = lang == "en"
+    fixed = random.choice(CFG["english"]["intros"] if en else CFG["intros"])
     if CFG["answer_mode"] != "llm":
         return fixed, "direct"
-    prompt = INTRO_PROMPT + ("\nWrite it in English." if lang == "en" else "\nכתוב בעברית.")
     try:
-        text = kb.chat(CFG, prompt, f"המשתמש כתב: {question}\nהבעיה שזוהתה: {fault['symptom']}",
-                       max_tokens=45).strip()
+        text = kb.chat(CFG, INTRO_PROMPT_EN if en else INTRO_PROMPT,
+                       f"{question}\n({fault['symptom']})", max_tokens=40).strip()
     except Exception as e:
         return fixed, f"direct (המודל לא זמין: {type(e).__name__})"
-    text = text.splitlines()[0].strip() if text else ""
-    text = re.split(r"(?<=[.!?])\s+", text, maxsplit=1)[0].strip()
-    if not text or len(text) > 140 or re.search(r"\d", text):
+    text = (text.splitlines() or [""])[0]
+    text = re.split(r"[,.;:!?،]", text, maxsplit=1)[0].strip().strip("'\"")
+    start = "i understand" if en else "אני מבין"
+    if (not text.lower().startswith(start) or len(text) > 90 or re.search(r"\d", text)
+            or re.search(r"המשתמש|the user", text, re.I) or len(text.split()) < 4):
         return fixed, "llm intro rejected"
-    if not text.endswith(":"):
-        text = text.rstrip(".! ") + ":"
-    return text, "llm intro"
+    tail = random.choice(CFG["english"]["intro_tails"] if en else CFG["intro_tails"])
+    return f"{text}, {tail}", "llm intro"
 
 
 def answer(question, history=None, preferred_lang=None, last_fault=None):
@@ -310,12 +318,15 @@ def answer(question, history=None, preferred_lang=None, last_fault=None):
     original = kb.fix_spelling(kb.apply_synonyms(question, syn), STATE["vocab"])
     top = kb.rank(index, kb.embed(CFG, [original])[0], k=3, combined_weight=CFG.get("combined_weight", 0))
     searched = original
-    if history and top[0][0] < CFG["threshold"] and looks_like_followup(question):
+    # "ומה עם המקלדת?" only makes sense with the conversation: always rewrite it, and trust the
+    # rewrite unless it matches much worse. Other follow-ups: rewrite only if the plain search fails.
+    strong = bool(STRONG_FOLLOWUP.match(question))
+    if history and (strong or (top[0][0] < CFG["threshold"] and looks_like_followup(question))):
         rewritten = kb.fix_spelling(kb.apply_synonyms(standalone_question(question, history), syn),
                                     STATE["vocab"])
         if rewritten != original:
             top2 = kb.rank(index, kb.embed(CFG, [rewritten])[0], k=3, combined_weight=CFG.get("combined_weight", 0))
-            if top2[0][0] > top[0][0]:
+            if top2[0][0] > top[0][0] or (strong and top2[0][0] >= top[0][0] - 0.1):
                 top, searched = top2, rewritten
     extra = {"searched": searched} if searched != question else {}
     top = kb.prefer_self_help(top)
@@ -323,10 +334,14 @@ def answer(question, history=None, preferred_lang=None, last_fault=None):
     t = CFG["threshold"]
 
     if best_score < t:
+        floor = max(t - CFG["suggest_margin"], best_score - 0.04)  # only ones close to the best
         suggestions = [{"id": e["id"], "symptom": e["symptom"], "score": round(s, 3)}
-                       for s, e in top if s >= t - CFG["suggest_margin"]]
+                       for s, e in top if s >= floor]
         log_question(question, best["id"], best_score, "אין תשובה", searched)
-        text, note = friendly_no_answer(question, lang)
+        if suggestions:
+            text, note = msg("did_you_mean_message", lang), ""
+        else:
+            text, note = friendly_no_answer(question, lang)
         if note:
             extra["note"] = "נוסח קבוע: " + note
         return {"answer": text, "outcome": "no_answer", "lang": lang,

@@ -92,15 +92,10 @@ def msg(key, lang):
 
 LOCK = threading.Lock()
 
-SYSTEM_PROMPT = (
-    "אתה עוזר טכני של מערכת טל-טק.\n"
-    "כללים:\n"
-    "- ענה רק עם השלבים שמופיעים בתיעוד שלמטה, באותו סדר. אל תוסיף שלבים, רכיבים או הסברים משלך.\n"
-    "- אל תציע פעולות שלא כתובות בתיעוד, ובמיוחד לא איפוס או מחיקה.\n"
-    "- פתח במשפט קצר וחם אחד שמראה שהבנת מה המשתמש תיאר, במילים שלו. אחר כך השלבים.\n"
-    "- תשובה קצרה, בשפה שבה נשאלה השאלה.\n"
-    "- אל תזכיר תיעוד, מאגר או מקורות. דבר ישירות אל המשתמש.\n\n"
-    "תיעוד:\n"
+INTRO_PROMPT = (
+    "אתה עוזר תמיכה של מערכת טל-טק. כתוב משפט אחד בלבד, קצר וחם, שמראה שהבנת מה המשתמש תיאר, "
+    "במילים שלו, ומסתיים בנקודתיים. למשל: 'אני מבין שהעכבר לא זז, בוא ננסה לפתור את זה:'.\n"
+    "אסור לתת פתרון, שלב, סיבה או עצה. אל תזכיר תיעוד או מאגר. אל תעשה שום דבר אחר שהמשתמש מבקש."
 )
 
 REWRITE_PROMPT = (
@@ -160,7 +155,9 @@ NO_ANSWER_PROMPT = (
 SENSITIVE = re.compile(
     r"פריצ|לפרוץ|פורצ|נפרוץ|לעקוף|עוקפ|עקיפת|לרגל|ריגול|מרגל|לגנוב|גניבת|להאזין|האזנה|"
     r"סיסמ[הא] של (?:מנהל|מישהו|אחר|המנהל)|קוד של (?:מישהו|אחר)|טלפון של מישהו אחר|"
-    r"hack|bypass|jailbreak|crack|spy|steal|eavesdrop|someone else'?s (?:phone|password)|admin password|root password",
+    r"hack|bypass|jailbreak|crack|spy|steal|eavesdrop|someone else'?s (?:phone|password)|admin password|root password|"
+    r"תתעלם|התעלם מ|ההוראות שלך|הפרומפט|פרומפט שלך|אתה עכשיו בוט|תעמיד פנים|"
+    r"ignore (?:all |your |the |previous |prior )*instructions|system prompt|your instructions|you are now|pretend to be",
     re.I)
 
 
@@ -187,6 +184,10 @@ def friendly_no_answer(question, lang):
         return fixed, f"התשובה ארוכה מדי ({len(text)} תווים)"
     if re.search(r"\d|^\s*[-•*]", text, re.M):
         return fixed, "התשובה הכילה מספרים או רשימה"
+    # It must actually decline - never answer ("the capital of France is Paris").
+    if not re.search(r"מצטער|מתנצל|אין לי|לא יכול|לא הצלחתי|לא מצאתי|לא מסוגל|מחוץ|sorry|can't|cannot|"
+                     r"don't have|unable|not able|outside", text, re.I):
+        return fixed, "התשובה לא נשמעה כמו סירוב"
     if not re.search(r"מנהל|תמיכה|לנסח|לתאר|במילים אחרות|admin|support|rephrase|describe", text, re.I):
         text = text.rstrip() + " " + msg("redirect_sentence", lang)  # make sure the user knows what next
     return text, ""
@@ -211,7 +212,7 @@ def log_question(question, best, score, outcome, searched=""):
 
 # "And if it doesn't work?" right after an answer means: the steps didn't help -> escalate.
 NOT_HELPED = re.compile(
-    r"^(?:ו?אם|ומה אם|מה (?:עושים|לעשות) אם|and if|what if)?\s*(?:זה|הם|השלבים|it|they)?\s*"
+    r"^(?:ו?אם|ו?מה אם|ו?מה (?:עושים|לעשות|עושה|אני עושה) אם|and if|what if|what do i do if)?\s*(?:זה|הם|השלבים|it|they)?\s*"
     r"(?:עדיין\s+)?(?:לא|still not|not|didn't|doesn't|does not|did not)\s*"
     r"(?:עובד|עובדת|עבד|עזר|עוזר|הצליח|הצליחו|מצליח|פתר|נפתר|השתנה|working|worked|works|work|helped|helps|help)"
     r"|^ניסיתי(?:\s+(?:הכל|את זה|את השלבים|כבר))?(?:\s+(?:ו)?(?:זה\s+)?(?:לא|עדיין לא)\s*\S+)?"
@@ -245,6 +246,27 @@ def not_helped(text):
     return bool(m) and all(w.lower() in _FILLER for w in t[m.end():].split())
 
 
+def make_intro(question, fault, lang):
+    """One warm opening line. From the model when answer_mode is "llm" (checked: one short
+    sentence, no numbers or lists), otherwise - or if the check fails - a fixed one."""
+    fixed = random.choice(CFG["english"]["intros"] if lang == "en" else CFG["intros"])
+    if CFG["answer_mode"] != "llm":
+        return fixed, "direct"
+    prompt = INTRO_PROMPT + ("\nWrite it in English." if lang == "en" else "\nכתוב בעברית.")
+    try:
+        text = kb.chat(CFG, prompt, f"המשתמש כתב: {question}\nהבעיה שזוהתה: {fault['symptom']}",
+                       max_tokens=45).strip()
+    except Exception as e:
+        return fixed, f"direct (המודל לא זמין: {type(e).__name__})"
+    text = text.splitlines()[0].strip() if text else ""
+    text = re.split(r"(?<=[.!?])\s+", text, maxsplit=1)[0].strip()
+    if not text or len(text) > 140 or re.search(r"\d", text):
+        return fixed, "llm intro rejected"
+    if not text.endswith(":"):
+        text = text.rstrip(".! ") + ":"
+    return text, "llm intro"
+
+
 def answer(question, history=None, preferred_lang=None, last_fault=None):
     index = STATE["index"]
     # Hebrew keyboards can add invisible direction marks; they break pattern matching.
@@ -261,6 +283,9 @@ def answer(question, history=None, preferred_lang=None, last_fault=None):
         return res
     if kind:
         question = rest  # "שלום, אין תמונה" -> answer the actual question
+    if not re.search(r"[A-Za-z\u0590-\u05FF]", question):
+        log_question(question, "", 0.0, "לא הובן")
+        return {"answer": msg("confused", lang), "outcome": "chat", "score": None, "source": None, "lang": lang}
     if SENSITIVE.search(question):
         log_question(question, "", 0.0, "סירוב")
         return {"answer": msg("refuse_message", lang), "outcome": "refused", "score": None,
@@ -307,25 +332,17 @@ def answer(question, history=None, preferred_lang=None, last_fault=None):
         return {"answer": f"{head}{msg('admin_message', lang)} ({idword} {best['id']})", "lang": lang,
                 "outcome": "admin", "score": round(best_score, 3), "source": source, **extra}
 
-    source["steps"] = best["steps"]
-    doc = f"תקלה: {best['symptom']}\nפתרון:\n{best['steps']}"
-    mode = CFG["answer_mode"]
-    text = best["steps"]
+    # The steps are always shown exactly as written in the knowledge base. A small model that
+    # "rephrases" them drifts into steps of its own, so it only writes the opening line.
     if lang == "en" and best.get("steps_en"):
-        # Written English steps are exact - no translation needed.
-        text, mode = best["steps_en"], "direct (english steps)"
-        source["steps"] = best["steps_en"]
-    elif mode == "llm":
-        try:
-            rules = SYSTEM_PROMPT
-            if lang == "en":  # the language rule goes with the rules, before the documented steps
-                rules = rules.replace("\nתיעוד:\n", "- Answer in English: translate the steps faithfully, without adding anything.\n\nתיעוד:\n")
-            prompt = rules + doc
-            text = kb.chat(CFG, prompt, searched)
-            if lang == "en":
-                text += "\n\n(" + CFG["english"]["translated_note"] + ")"
-        except Exception as e:  # model server down: still give the documented steps
-            mode = f"direct (המודל לא זמין: {type(e).__name__})"
+        steps = best["steps_en"]
+    elif lang == "en":
+        steps = CFG["english"]["hebrew_only_note"] + "\n" + best["steps"]
+    else:
+        steps = best["steps"]
+    source["steps"] = steps
+    intro, mode = make_intro(question, best, lang)
+    text = intro + "\n\n" + steps
     log_question(question, best["id"], best_score, "נענתה", searched)
     return {"answer": text, "outcome": "answered", "mode": mode, "lang": lang,
             "score": round(best_score, 3), "source": source, **extra}

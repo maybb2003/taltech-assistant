@@ -212,19 +212,20 @@ def answer(question, history=None, preferred_lang=None, last_fault=None):
         log_question(question, last_fault, 0.0, "לא עזר – הפניה למנהל")
         return {"answer": msg("not_helped_message", lang).format(id=last_fault), "outcome": "escalate",
                 "score": None, "source": None, "lang": lang}
-    # Search with the user's own words, and - for a follow-up - also with the rewritten
-    # question; keep whichever matches better, so a poor rewrite can never hurt.
+    # Search with the user's own words first. Only if that isn't good enough and the
+    # message leans on the conversation, ask the language model to rewrite it (a few
+    # seconds) and keep whichever search matches better - a poor rewrite can never hurt.
     syn = CFG.get("synonyms", {})
     original = kb.fix_spelling(kb.apply_synonyms(question, syn), STATE["vocab"])
-    candidates = [original]
-    if looks_like_followup(question):
-        rewritten = kb.fix_spelling(kb.apply_synonyms(standalone_question(question, history or []), syn),
+    top = kb.rank(index, kb.embed(CFG, [original])[0], k=3)
+    searched = original
+    if history and top[0][0] < CFG["threshold"] and looks_like_followup(question):
+        rewritten = kb.fix_spelling(kb.apply_synonyms(standalone_question(question, history), syn),
                                     STATE["vocab"])
         if rewritten != original:
-            candidates.append(rewritten)
-    vecs = kb.embed(CFG, candidates)
-    results = [(kb.rank(index, v, k=3), c) for v, c in zip(vecs, candidates)]
-    top, searched = max(results, key=lambda r: r[0][0][0])
+            top2 = kb.rank(index, kb.embed(CFG, [rewritten])[0], k=3)
+            if top2[0][0] > top[0][0]:
+                top, searched = top2, rewritten
     extra = {"searched": searched} if searched != question else {}
     top = kb.prefer_self_help(top)
     best_score, best = top[0]

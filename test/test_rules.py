@@ -29,6 +29,12 @@ LANG = [("there's a crack in the screen", "he", "en"), ("המקלדת לא עו�
         ("the mouse is stuck", None, "en")]
 INTRO_OK = ["אני מבין שהמקלדת לא עובדת, בוא ננסה לפתור את זה:", "מבאס שהמסך קפוא, הנה מה שאפשר לעשות:",
             "I understand the mouse won't move, here's what you can do:"]
+# What Dicta really wrote (the opening is only the first sentence of it).
+DICTA_RAW = [
+    "אני מבין שאתה חווה בעיות עם המקלדת שלך, הנה מה שאפשר לנסות: בדוק אם המקלדת מחוברת כראוי, נסה לכבות ולהדליק",
+    "אני מבין שאתה חווה בעיות עם המסך השחור שלך כבר מהבוקר. זה יכול להיות קשור לבעיות חומרה או תוכנה.",
+    "I'm sorry to hear about the crack in your screen. It's definitely a bit concerning. Let's see what we can do:",
+]
 INTRO_BAD = ["נסה לנתק ולחבר את הכבל:", "כנראה שהכבל לא מחובר:", "ודא שהטלפון דלוק:", "try restarting the phone:"]
 
 fails = 0
@@ -57,9 +63,13 @@ for q, pref, want in LANG:
 for t in INTRO_OK:
     if server._INTRO_BAD.search(t):
         print("opening line wrongly rejected:", t, "->", server._INTRO_BAD.search(t).group(0)); fails += 1
+for t in DICTA_RAW:
+    t = server.first_sentence(t)
+    if server._INTRO_BAD.search(t) or len(t) > 160:
+        print("first sentence should pass:", t); fails += 1
 for t in INTRO_BAD:
     if not server._INTRO_BAD.search(t):
         print("opening line should be rejected:", t); fails += 1
-total = len(LANG) + len(INTRO_OK) + len(INTRO_BAD) + len(BLOCK) + len(ALLOW) + len(NOT_HELPED) + len(NEW_QUESTION) + len(SMALL_TALK) + len(NOT_SMALL_TALK)
+total = len(DICTA_RAW) + len(LANG) + len(INTRO_OK) + len(INTRO_BAD) + len(BLOCK) + len(ALLOW) + len(NOT_HELPED) + len(NEW_QUESTION) + len(SMALL_TALK) + len(NOT_SMALL_TALK)
 print(f"{total - fails}/{total} passed")
 sys.exit(1 if fails else 0)

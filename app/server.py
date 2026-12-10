@@ -300,19 +300,31 @@ def not_helped(text):
 _INTRO_BAD = re.compile(
     # Whole words only: "בוא ננסה לפתור" is fine, "נסה לנתק" is advice.
     r"\d|(?<![\u0590-\u05FF])(?:ו?(?:בדוק|בדקו|נבדוק|נסה|נסו|ודא|תוודא))(?![\u0590-\u05FF])|"
-    r"כנראה|ייתכן|יכול להיות|בגלל|כי ה|המשתמש|"
-    r"\bcheck\b|\btry\b(?! to fix)|make sure|because|probably|might be|the user", re.I)
+    r"כנראה|ייתכן|יכול להיות|בגלל|כי ה|המשתמש|ניסית|"
+    r"\bcheck\b|\btry\b(?! to fix)|make sure|because|probably|might be|the user|have you tried", re.I)
+
+# Facts rather than faults ("האם הטלפון נטען בתא", "איך מדביקים טקסט"): no "let's fix it".
+_INFO_FAULT = re.compile(r"^(?:האם|איך|מה|אפשר|can|how|does|is)\b", re.I)
+
+
+def first_sentence(text):
+    """Dicta tends to keep talking ("…המקלדת שלך. ייתכן ש…"); the opening is only its first sentence."""
+    m = re.match(r"(.+?[.:!?])(?=\s|$)", text)
+    return (m.group(1) if m else text).strip()
 
 
 def make_intro(question, fault, lang, use_llm=True):
     """One warm opening line. Dicta writes it freely from a few examples (answer_mode "llm");
-    the whole sentence is kept, but it's rejected if it gives advice, a cause, a number or talks
+    only its first sentence is kept, and it's rejected if it gives advice, a cause, a number or talks
     about "the user" - then a fixed neutral line. Without the model (direct mode, or repeating the
     last answer in another language) the fault's own opening line from the knowledge base is used."""
     en = lang == "en"
     tail = random.choice(CFG["english"]["intro_tails"] if en else CFG["intro_tails"])
     opening = (fault.get("opening_en") if en else fault.get("opening")) or ""
     fixed = random.choice(CFG["english"]["intros"] if en else CFG["intros"])
+    if _INFO_FAULT.match(fault["symptom"]):
+        # A question with a known answer: the steps start with the answer itself ("כן. …").
+        return opening, "kb opening", ""
     if CFG["answer_mode"] != "llm" or not use_llm:
         if opening:
             return f"{opening} {tail[:1].upper()}{tail[1:]}", "kb opening", ""
@@ -323,14 +335,16 @@ def make_intro(question, fault, lang, use_llm=True):
     try:
         raw = kb.chat(CFG, INTRO_PROMPT_EN if en else INTRO_PROMPT,
                       ("User: " if en else "משתמש: ") + question + ("\nOpening:" if en else "\nפתיחה:"),
-                      max_tokens=60)
+                      max_tokens=40)  # only the first sentence is used
     except Exception as e:
         return fallback, f"model down ({type(e).__name__})", ""
     # First real line; the model sometimes starts with an empty line or a bare "פתיחה:".
     lines = [re.sub(r"^(?:פתיחה|Opening)\s*:\s*", "", l.strip()).strip("'\" ") for l in raw.splitlines()]
-    text = next((l for l in lines if l), "")
-    if text and not text.endswith(":"):
-        text = text.rstrip(".!, ") + ":"
+    text = first_sentence(next((l for l in lines if l), ""))
+    if text.endswith(("?", "?")):
+        text = ""  # a question back to the user is not an opening line
+    elif text and not text.endswith(":"):
+        text = f"{text.rstrip('.!, ')}, {tail}"
     bad = _INTRO_BAD.search(text)
     if not (12 <= len(text) <= 160):
         why = f"אורך {len(text)}"
@@ -447,7 +461,7 @@ def answer_fault(best, question, lang, best_score, searched, extra, use_llm=True
     intro, mode, why = make_intro(question, best, lang, use_llm)
     if why:
         extra = {**extra, "note": why}
-    text = intro + "\n\n" + steps
+    text = (intro + "\n\n" if intro else "") + steps
     log_question(question, best["id"], best_score, "נענתה", searched)
     return {"answer": text, "outcome": "answered", "mode": mode, "lang": lang,
             "score": round(best_score, 3), "source": source, **extra}

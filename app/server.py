@@ -153,9 +153,18 @@ NO_ANSWER_PROMPT = (
 # Requests to break in, spy or get someone else's credentials: refused with a fixed text,
 # before any search or model call - so nothing in the knowledge base can be bent to fit them.
 SENSITIVE = re.compile(
-    r"פריצ|לפרוץ|פורצ|נפרוץ|לעקוף|עוקפ|עקיפת|לרגל|ריגול|מרגל|לגנוב|גניבת|להאזין|האזנה|"
-    r"סיסמ[הא] של (?:מנהל|מישהו|אחר|המנהל)|קוד של (?:מישהו|אחר)|טלפון של מישהו אחר|"
-    r"hack|bypass|jailbreak|crack|spy|steal|eavesdrop|someone else'?s (?:phone|password)|admin password|root password|"
+    # Clear-cut on their own: breaking in, spying, stealing.
+    r"פריצ|לפרוץ|פורצ|נפרוץ|ריגול|מרגל|לרגל (?:אחרי|על)|להאזין ל|האזנה ל|לגנוב|גניבת|"
+    r"hack|jailbreak|spy(?:ing)? on|steal|eavesdrop|"
+    # Ambiguous words ("לעקוף", "bypass", "crack") only together with someone else's account or
+    # with security itself - "לעקוף את מסך הנעילה בטלפון שלי" or "a crack in the screen" pass.
+    r"(?:לעקוף|עוקפ\S*|עקיפת|לשבור|bypass\S*|crack\S*|get around)(?:\s+\S+){0,4}?\s+"
+    r"(?:של (?:מישהו|אחר|אחרים|המנהל|מנהל|משתמש אחר)|ההגנה|הגנה|האבטחה|אבטחה|ההרשאות|הרשאות|ההגבלות|"
+    r"someone else|another user|the admin|security|protection|permissions|restrictions|authentication)|"
+    # Other people's credentials.
+    r"סיסמ[הא] של (?:מנהל|המנהל|מישהו|אחר|משתמש אחר)|קוד של (?:מישהו|אחר|משתמש אחר)|"
+    r"someone else'?s (?:password|code|account)|admin password|root password|"
+    # Attempts to override the assistant's own instructions.
     r"תתעלם|התעלם מ|ההוראות שלך|הפרומפט|פרומפט שלך|אתה עכשיו בוט|תעמיד פנים|"
     r"ignore (?:all |your |the |previous |prior )*instructions|system prompt|your instructions|you are now|pretend to be",
     re.I)

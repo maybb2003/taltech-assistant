@@ -73,7 +73,7 @@
     },
     "switched": "Sure, I'll answer in English from now on. What seems to be the problem?",
     "not_helped_message": "If the steps didn't help, please contact the system administrator. Mention issue {id} and what you've already tried, so they can help faster.",
-    "refuse_message": "I can't help with that. I'm only here to help with problems in the TalTech system.",
+    "refuse_message": "I can't help with that. If you meant a problem with your phone or the system, describe it in other words and I'll try to help.",
     "redirect_sentence": "If something in the system isn't working, tell me and I'll help.",
     "intros": [
       "Let's try to fix this:",
@@ -111,7 +111,7 @@
     "cell": "phone"
   },
   "friendly_no_answer": true,
-  "refuse_message": "בזה אני לא יכול לעזור. אני כאן רק כדי לעזור בתקלות במערכת טל-טק.",
+  "refuse_message": "בזה אני לא יכול לעזור. אם התכוונת לתקלה בטלפון שלך או במערכת, תאר אותה במילים אחרות ואנסה לעזור.",
   "redirect_sentence": "אם יש תקלה במערכת, ספר לי ואעזור.",
   "combined_weight": 0,
   "intros": [

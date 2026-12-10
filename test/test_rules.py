@@ -23,6 +23,13 @@ SMALL_TALK = {"מה איתרך": "how_are_you", "תודהה": "thanks", "היי�
               "בעברית בבקשה": "lang_he", "english please": "lang_en"}
 NOT_SMALL_TALK = ["העכבר לא זז", "המסך שחור", "the phone is not charging"]
 NEW_QUESTION = ["העכבר לא עובד", "לא עובד לי המסך כבר יומיים", "המקלדת לא עובדת"]
+# (message, language asked for earlier, expected reply language)
+LANG = [("there's a crack in the screen", "he", "en"), ("המקלדת לא עובדת", "en", "he"),
+        ("ok", "en", "en"), ("?", "he", "he"), ("כתוב reconnecting כל הזמן", None, "he"),
+        ("the mouse is stuck", None, "en")]
+INTRO_OK = ["אני מבין שהמקלדת לא עובדת, בוא ננסה לפתור את זה:", "מבאס שהמסך קפוא, הנה מה שאפשר לעשות:",
+            "I understand the mouse won't move, here's what you can do:"]
+INTRO_BAD = ["נסה לנתק ולחבר את הכבל:", "כנראה שהכבל לא מחובר:", "ודא שהטלפון דלוק:", "try restarting the phone:"]
 
 fails = 0
 for q in BLOCK:
@@ -44,6 +51,15 @@ for q, want in SMALL_TALK.items():
 for q in NOT_SMALL_TALK:
     if server.small_talk(q)[0] or server.small_talk_fuzzy(q):
         print("should not be small talk:", q); fails += 1
-total = len(BLOCK) + len(ALLOW) + len(NOT_HELPED) + len(NEW_QUESTION) + len(SMALL_TALK) + len(NOT_SMALL_TALK)
+for q, pref, want in LANG:
+    if server.detect_lang(q, pref) != want:
+        print("language:", q, "after", pref, "->", server.detect_lang(q, pref), "expected", want); fails += 1
+for t in INTRO_OK:
+    if server._INTRO_BAD.search(t):
+        print("opening line wrongly rejected:", t, "->", server._INTRO_BAD.search(t).group(0)); fails += 1
+for t in INTRO_BAD:
+    if not server._INTRO_BAD.search(t):
+        print("opening line should be rejected:", t); fails += 1
+total = len(LANG) + len(INTRO_OK) + len(INTRO_BAD) + len(BLOCK) + len(ALLOW) + len(NOT_HELPED) + len(NEW_QUESTION) + len(SMALL_TALK) + len(NOT_SMALL_TALK)
 print(f"{total - fails}/{total} passed")
 sys.exit(1 if fails else 0)

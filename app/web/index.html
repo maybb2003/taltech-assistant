@@ -93,7 +93,7 @@ async function ask2(q) {
     const res = await r.json();
     if (res.error) { wait.textContent = 'שגיאה: ' + res.error; return; }
     follow = nearBottom();  // if the user scrolled up to read, don't pull them down
-    if (res.set_lang) lang = res.set_lang;
+    if (res.lang) lang = res.lang;  // follow the language of the conversation
     wait.textContent = res.answer;
     wait.dir = res.lang === 'en' ? 'ltr' : 'rtl';
     let said = res.answer;
@@ -140,7 +140,8 @@ async function ask2(q) {
     if (res.details && res.score !== null && res.score !== undefined) {
       const m = document.createElement('div');
       m.className = 'meta';
-      m.textContent = 'ציון התאמה: ' + res.score;
+      const how = {'llm intro': 'דיקטה', 'llm intro rejected': 'קבוע (דיקטה נפסל)', 'kb opening': 'מהמאגר', 'fixed intro': 'קבוע'};
+      m.textContent = 'ציון התאמה: ' + res.score + (res.mode ? ' · משפט פתיחה: ' + (how[res.mode] || res.mode) : '');
       wait.appendChild(m);
     }
   } catch (e) {

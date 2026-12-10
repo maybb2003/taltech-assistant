@@ -101,11 +101,15 @@ def small_talk_reply(kind, lang):
 
 def detect_lang(text, preferred=None):
     """Hebrew as soon as the message has any Hebrew in it ("כתוב reconnecting כל הזמן");
-    English only for messages written entirely in English, or when the user asked for it."""
-    if preferred in ("he", "en"):
-        return preferred
+    English for messages written entirely in English; a request ("english please") covers short replies."""
+    # A clearly written message wins over an earlier request: after "בעברית", a full English
+    # question still gets an English answer. Short or unclear messages ("ok", "?") keep it.
     if re.search(r"[\u0590-\u05FF]", text):
         return "he"
+    if len(re.findall(r"[A-Za-z]{2,}", text)) >= 2:
+        return "en"
+    if preferred in ("he", "en"):
+        return preferred
     return "en" if re.search(r"[A-Za-z]", text) else "he"
 
 
@@ -294,21 +298,28 @@ def not_helped(text):
 
 
 _INTRO_BAD = re.compile(
-    r"\d|בדוק|בדקו|נבדוק|נסה |נסו |ודא|תוודא|כנראה|ייתכן|יכול להיות|בגלל|כי ה|המשתמש|"
+    # Whole words only: "בוא ננסה לפתור" is fine, "נסה לנתק" is advice.
+    r"\d|(?<![\u0590-\u05FF])(?:ו?(?:בדוק|בדקו|נבדוק|נסה|נסו|ודא|תוודא))(?![\u0590-\u05FF])|"
+    r"כנראה|ייתכן|יכול להיות|בגלל|כי ה|המשתמש|"
     r"check|try |make sure|because|probably|might be|the user", re.I)
 
 
 def make_intro(question, fault, lang, use_llm=True):
     """One warm opening line. Dicta writes it freely from a few examples (answer_mode "llm");
     the whole sentence is kept, but it's rejected if it gives advice, a cause, a number or talks
-    about "the user". Then the fault's own opening line from the knowledge base, then a fixed one."""
+    about "the user" - then a fixed neutral line. Without the model (direct mode, or repeating the
+    last answer in another language) the fault's own opening line from the knowledge base is used."""
     en = lang == "en"
     tail = random.choice(CFG["english"]["intro_tails"] if en else CFG["intro_tails"])
     opening = (fault.get("opening_en") if en else fault.get("opening")) or ""
-    fallback = (f"{opening} {tail[:1].upper()}{tail[1:]}" if opening
-                else random.choice(CFG["english"]["intros"] if en else CFG["intros"]))
+    fixed = random.choice(CFG["english"]["intros"] if en else CFG["intros"])
     if CFG["answer_mode"] != "llm" or not use_llm:
-        return fallback, "kb opening" if opening else "fixed intro"
+        if opening:
+            return f"{opening} {tail[:1].upper()}{tail[1:]}", "kb opening"
+        return fixed, "fixed intro"
+    # If Dicta's line is rejected, use a neutral line: the fault's own opening describes the
+    # whole fault ("keyboard and mouse") and may not match what this user said ("keyboard").
+    fallback = fixed
     try:
         text = kb.chat(CFG, INTRO_PROMPT_EN if en else INTRO_PROMPT,
                        ("User: " if en else "משתמש: ") + question + ("\nOpening:" if en else "\nפתיחה:"),
@@ -336,7 +347,10 @@ def answer(question, history=None, preferred_lang=None, last_fault=None):
             kind, rest = fuzzy, ""
     if kind in ("lang_en", "lang_he"):
         preferred_lang = "en" if kind == "lang_en" else "he"
-    lang = detect_lang(rest or question, preferred_lang)
+    if kind in ("lang_en", "lang_he"):
+        lang = preferred_lang  # asked for in this very message
+    else:
+        lang = detect_lang(rest or question, preferred_lang)
     if kind in ("lang_en", "lang_he") and len(rest.split()) < 2 and last_fault:
         # "בעברית בבקשה" right after an answer: give that same answer again, in the new language.
         entry = next((e for e in index["entries"] if e["id"] == last_fault), None)

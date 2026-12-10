@@ -66,6 +66,29 @@ def small_talk(question):
     return kind, q
 
 
+SMALL_TALK_PHRASES = {
+    "how_are_you": ["מה איתך", "מה שלומך", "מה נשמע", "מה קורה", "מה המצב", "מה העניינים", "how are you"],
+    "hello": ["היי", "שלום", "אהלן", "הלו", "hello", "hey"],
+    "thanks": ["תודה", "תודה רבה", "thanks", "thank you"],
+    "help": ["מי אתה", "מה אתה", "עזרה", "who are you"],
+    "bye": ["ביי", "להתראות", "bye"],
+}
+
+
+def small_talk_fuzzy(question):
+    """Short messages with a typo ("מה איתרך", "תודהה") still count as small talk."""
+    q = re.sub(r"[?!.,…]+", " ", question).strip().lower()
+    if not q or len(q.split()) > 3:
+        return None
+    best_kind, best_ratio = None, 0.0
+    for kind, phrases in SMALL_TALK_PHRASES.items():
+        for ph in phrases:
+            r = difflib.SequenceMatcher(None, q, ph).ratio()
+            if r > best_ratio:
+                best_kind, best_ratio = kind, r
+    return best_kind if best_ratio >= 0.82 else None
+
+
 def small_talk_reply(kind, lang):
     if kind == "lang_en":
         return CFG["english"]["switched"]
@@ -93,12 +116,21 @@ def msg(key, lang):
 LOCK = threading.Lock()
 
 INTRO_PROMPT = (
-    "כתוב רק משפט אחד שמתחיל במילים 'אני מבין ש' ואחריו תיאור קצר של הבעיה, במילים של המשתמש. "
-    "בלי שום דבר אחר: בלי עצות, בלי סיבות, בלי שלבים, בלי 'בוא נבדוק'."
+    "משימה: לכתוב משפט פתיחה אחד, חם וטבעי, לתשובה של עוזר תמיכה. המשפט רק משקף את מה שהמשתמש תיאר, "
+    "במילים שלו, ומסתיים בנקודתיים. בלי עצות, בלי סיבות, בלי שלבים, בלי לפנות אל 'המשתמש' בגוף שלישי.\n"
+    "דוגמאות:\n"
+    "משתמש: העכבר לא זז\nפתיחה: אני מבין שהעכבר לא זז לך, הנה מה שאפשר לעשות:\n"
+    "משתמש: הטלפון לא נטען בכלל מהבוקר\nפתיחה: מבאס שהטלפון לא נטען מהבוקר, בוא ננסה לפתור את זה:\n"
+    "משתמש: אין חץ באייפון\nפתיחה: אני מבין שאתה לא רואה את הסמן באייפון, הנה מה שאפשר לנסות:\n"
+    "משתמש: כתוב reconnecting כל הזמן\nפתיחה: נשמע מתסכל שהחיבור מתנתק כל הזמן, בוא ננסה לפתור את זה:"
 )
 INTRO_PROMPT_EN = (
-    "Write only one sentence that starts with 'I understand that' followed by a short description of the "
-    "problem, in the user's words. Nothing else: no advice, no causes, no steps."
+    "Task: write one warm, natural opening sentence for a support assistant's reply. It only reflects what the "
+    "user described, in their words, and ends with a colon. No advice, no causes, no steps, never 'the user'.\n"
+    "Examples:\n"
+    "User: the mouse doesn't move\nOpening: I understand your mouse isn't moving, here's what you can do:\n"
+    "User: my phone hasn't charged since this morning\nOpening: That's annoying, your phone hasn't charged since this morning - let's fix it:\n"
+    "User: it keeps saying reconnecting\nOpening: Sounds frustrating that the connection keeps dropping, let's try to fix it:"
 )
 
 REWRITE_PROMPT = (
@@ -261,27 +293,36 @@ def not_helped(text):
     return bool(m) and all(w.lower() in _FILLER for w in t[m.end():].split())
 
 
-def make_intro(question, fault, lang):
-    """One warm opening line. The model only restates the problem ("I understand that the mouse
-    doesn't move"); everything after the first comma is cut, and a fixed ending is added -
-    so it can't slip in advice or causes. Falls back to a fixed line if anything looks off."""
+_INTRO_BAD = re.compile(
+    r"\d|בדוק|בדקו|נבדוק|נסה |נסו |ודא|תוודא|כנראה|ייתכן|יכול להיות|בגלל|כי ה|המשתמש|"
+    r"check|try |make sure|because|probably|might be|the user", re.I)
+
+
+def make_intro(question, fault, lang, use_llm=True):
+    """One warm opening line. Dicta writes it freely from a few examples (answer_mode "llm");
+    the whole sentence is kept, but it's rejected if it gives advice, a cause, a number or talks
+    about "the user". Then the fault's own opening line from the knowledge base, then a fixed one."""
     en = lang == "en"
-    fixed = random.choice(CFG["english"]["intros"] if en else CFG["intros"])
-    if CFG["answer_mode"] != "llm":
-        return fixed, "direct"
+    tail = random.choice(CFG["english"]["intro_tails"] if en else CFG["intro_tails"])
+    opening = (fault.get("opening_en") if en else fault.get("opening")) or ""
+    fallback = (f"{opening} {tail[:1].upper()}{tail[1:]}" if opening
+                else random.choice(CFG["english"]["intros"] if en else CFG["intros"]))
+    if CFG["answer_mode"] != "llm" or not use_llm:
+        return fallback, "kb opening" if opening else "fixed intro"
     try:
         text = kb.chat(CFG, INTRO_PROMPT_EN if en else INTRO_PROMPT,
-                       f"{question}\n({fault['symptom']})", max_tokens=40).strip()
+                       ("User: " if en else "משתמש: ") + question + ("\nOpening:" if en else "\nפתיחה:"),
+                       max_tokens=50).strip()
     except Exception as e:
-        return fixed, f"direct (המודל לא זמין: {type(e).__name__})"
-    text = (text.splitlines() or [""])[0]
-    text = re.split(r"[,.;:!?،]", text, maxsplit=1)[0].strip().strip("'\"")
-    start = "i understand" if en else "אני מבין"
-    if (not text.lower().startswith(start) or len(text) > 90 or re.search(r"\d", text)
-            or re.search(r"המשתמש|the user", text, re.I) or len(text.split()) < 4):
-        return fixed, "llm intro rejected"
-    tail = random.choice(CFG["english"]["intro_tails"] if en else CFG["intro_tails"])
-    return f"{text}, {tail}", "llm intro"
+        return fallback, f"model down ({type(e).__name__})"
+    text = (text.splitlines() or [""])[0].strip().strip("'\"")
+    text = re.sub(r"^(?:פתיחה|Opening)\s*:\s*", "", text)
+    if not text.endswith(":"):
+        text = text.rstrip(".!, ") + ":"
+    hebrew_ok = en or bool(re.search(r"[\u0590-\u05FF]", text))
+    if not (12 <= len(text) <= 120) or _INTRO_BAD.search(text) or not hebrew_ok:
+        return fallback, "llm intro rejected"
+    return text, "llm intro"
 
 
 def answer(question, history=None, preferred_lang=None, last_fault=None):
@@ -289,9 +330,20 @@ def answer(question, history=None, preferred_lang=None, last_fault=None):
     # Hebrew keyboards can add invisible direction marks; they break pattern matching.
     question = re.sub(r"[\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]", "", question).strip()
     kind, rest = small_talk(question)
+    if not kind:
+        fuzzy = small_talk_fuzzy(question)
+        if fuzzy:
+            kind, rest = fuzzy, ""
     if kind in ("lang_en", "lang_he"):
         preferred_lang = "en" if kind == "lang_en" else "he"
     lang = detect_lang(rest or question, preferred_lang)
+    if kind in ("lang_en", "lang_he") and len(rest.split()) < 2 and last_fault:
+        # "בעברית בבקשה" right after an answer: give that same answer again, in the new language.
+        entry = next((e for e in index["entries"] if e["id"] == last_fault), None)
+        if entry:
+            res = answer_fault(entry, entry["symptom"], lang, 1.0, entry["symptom"], {}, use_llm=False)
+            res["set_lang"] = lang
+            return res
     if kind and len(rest.split()) < 2:  # only small talk (maybe one stray word)
         log_question(question, "", 0.0, "שיחה")
         res = {"answer": small_talk_reply(kind, lang), "outcome": "chat", "score": None, "source": None, "lang": lang}
@@ -347,6 +399,11 @@ def answer(question, history=None, preferred_lang=None, last_fault=None):
         return {"answer": text, "outcome": "no_answer", "lang": lang,
                 "score": round(best_score, 3), "suggestions": suggestions, "source": None, **extra}
 
+    return answer_fault(best, question, lang, best_score, searched, extra)
+
+
+def answer_fault(best, question, lang, best_score, searched, extra, use_llm=True):
+    """The reply for one matched fault: admin referral, or the exact steps with an opening line."""
     source = {"id": best["id"], "symptom": best["symptom"], "source": best["source"]}
 
     if best["who"] != kb.USER_ROLE:
@@ -365,12 +422,11 @@ def answer(question, history=None, preferred_lang=None, last_fault=None):
     else:
         steps = best["steps"]
     source["steps"] = steps
-    intro, mode = make_intro(question, best, lang)
+    intro, mode = make_intro(question, best, lang, use_llm)
     text = intro + "\n\n" + steps
     log_question(question, best["id"], best_score, "נענתה", searched)
     return {"answer": text, "outcome": "answered", "mode": mode, "lang": lang,
             "score": round(best_score, 3), "source": source, **extra}
-
 
 class Handler(BaseHTTPRequestHandler):
     def _send(self, code, body, ctype="application/json; charset=utf-8", no_cache=False):

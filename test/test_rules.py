@@ -19,6 +19,9 @@ ALLOW = [
     "העכבר לא זז", "the phone is not charging",
 ]
 NOT_HELPED = ["ואם זה לא עובד?", "ומה לעשות אם זה לא עובד", "זה לא עזר", "ואם זה לא עבוד", "it didn't work"]
+SMALL_TALK = {"מה איתרך": "how_are_you", "תודהה": "thanks", "היייי": "hello", "מי אתה?": "help",
+              "בעברית בבקשה": "lang_he", "english please": "lang_en"}
+NOT_SMALL_TALK = ["העכבר לא זז", "המסך שחור", "the phone is not charging"]
 NEW_QUESTION = ["העכבר לא עובד", "לא עובד לי המסך כבר יומיים", "המקלדת לא עובדת"]
 
 fails = 0
@@ -34,6 +37,13 @@ for q in NOT_HELPED:
 for q in NEW_QUESTION:
     if server.not_helped(q):
         print("should be a new question:", q); fails += 1
-total = len(BLOCK) + len(ALLOW) + len(NOT_HELPED) + len(NEW_QUESTION)
+for q, want in SMALL_TALK.items():
+    got = server.small_talk(q)[0] or server.small_talk_fuzzy(q)
+    if got != want:
+        print("small talk:", q, "->", got, "expected", want); fails += 1
+for q in NOT_SMALL_TALK:
+    if server.small_talk(q)[0] or server.small_talk_fuzzy(q):
+        print("should not be small talk:", q); fails += 1
+total = len(BLOCK) + len(ALLOW) + len(NOT_HELPED) + len(NEW_QUESTION) + len(SMALL_TALK) + len(NOT_SMALL_TALK)
 print(f"{total - fails}/{total} passed")
 sys.exit(1 if fails else 0)

@@ -31,7 +31,7 @@ FAULT_COLS = {
 }
 TEST_COLS = {"id": "מזהה", "question": "שאלה", "expected": "תקלה צפויה (או 'אין')"}
 # Columns a workbook may have but doesn't need (older workbooks still load).
-OPTIONAL_FAULT_COLS = {"steps_en": "פתרון באנגלית"}
+OPTIONAL_FAULT_COLS = {"steps_en": "פתרון באנגלית", "opening": "משפט פתיחה", "opening_en": "משפט פתיחה באנגלית"}
 
 
 def load_config():

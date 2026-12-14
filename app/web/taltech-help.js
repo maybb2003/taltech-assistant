@@ -141,6 +141,33 @@
     }, 3000);
   }
 
+  // --- the stream line PiKVM writes above the video, e.g. "WebRTC H.264 - 1920x1080 / 952 kbps / 30 dyn.fps".
+  // Works in every video mode (MJPEG has no WebRTC numbers), and tells "no signal" / "offline" apart.
+  var lastState = "";
+  function readStreamLine() {
+    var el = document.querySelector("#stream-window .window-grab, #stream-window1 .window-grab, #stream-window-header .window-grab");
+    var text = el ? (el.textContent || "").toLowerCase().trim() : "";
+    var state = text.indexOf("no signal") >= 0 ? "stream: no signal"
+              : text.indexOf("offline") >= 0 ? "stream: offline" : "";
+    if (state && state !== lastState) note("stream", state);
+    lastState = state;
+    // PiKVM's own "no activity" popup (customized page) means no picture for a while
+    var pop = document.getElementById("inactivity-modal-overlay");
+    var shown = !!(pop && pop.style.display !== "none");
+    if (shown && !readStreamLine.popup) note("page", "inactivity popup shown");
+    readStreamLine.popup = shown;
+    if (video && Date.now() - video.at < 6000 && !video.fromLine) return;  // WebRTC numbers are better
+    var fps = text.match(/(\d+(?:\.\d+)?)\s*(?:dyn\.?\s*)?fps/);
+    var kbps = text.match(/(\d+)\s*kbps/);
+    if (state) {
+      video = { fps: 0, kbps: 0, loss_pct: 0, at: Date.now(), fromLine: true };
+    } else if (fps) {
+      video = { fps: Math.round(parseFloat(fps[1])), kbps: kbps ? parseInt(kbps[1], 10) : 9999,
+                loss_pct: 0, at: Date.now(), fromLine: true };
+    }
+  }
+  setInterval(function () { try { readStreamLine(); } catch (e) {} }, 3000);
+
   // --- what goes to the assistant
   function context() {
     var now = Date.now();
@@ -170,7 +197,15 @@
     b.title = "עוזר טל-טק";
     b.addEventListener("click", open);
     var place = opt.place && document.querySelector(opt.place);
-    if (place) {
+    if (place && place.tagName === "UL") {
+      // PiKVM navbar: same look as the other custom buttons there
+      var li = document.createElement("li");
+      li.className = "right";
+      b.className = "menu-item";
+      b.style.cssText = "background-color:#1f3864;font-weight:bold;color:white;padding:0px 15px;border:none;cursor:pointer;";
+      li.appendChild(b);
+      place.appendChild(li);
+    } else if (place) {
       place.appendChild(b);
     } else {
       b.style.cssText = "position:fixed;bottom:16px;left:16px;z-index:99999;padding:10px 16px;" +
@@ -188,6 +223,7 @@
     open: open,
     context: context,
     // for the demo page only: pretend the video looks like this
-    _setVideo: function (v) { video = { fps: v.fps, kbps: v.kbps, loss_pct: v.loss_pct || 0, at: Date.now() }; }
+    _setVideo: function (v) { video = { fps: v.fps, kbps: v.kbps, loss_pct: v.loss_pct || 0, at: Date.now() }; },
+    _readNow: function () { readStreamLine(); }
   };
 })();

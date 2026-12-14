@@ -5,18 +5,24 @@
 <title>דמו – דף PiKVM עם כפתור עזרה</title>
 <style>
   body { font-family: Arial, sans-serif; background:#22262e; color:#eee; margin:0; }
-  .bar { background:#111; padding:10px 16px; display:flex; gap:8px; align-items:center; }
-  .bar b { margin-left:auto; }
+  #navbar { list-style:none; margin:0; padding:0 8px; background:#111; height:44px; }
+  #navbar li { float:left; height:44px; }
+  #navbar li.right { float:right; }
+  #navbar .menu-item { height:44px; display:flex; align-items:center; margin-left:4px; }
+  #navbar b { line-height:44px; padding:0 8px; }
+  .window-grab { width:360px; margin:16px auto 0; color:#aaa; font-size:13px; }
   .screen { margin:24px auto; width:360px; height:420px; background:#000; border:1px solid #444; display:flex; align-items:center; justify-content:center; color:#777; }
   .tests { max-width:720px; margin:0 auto; padding:0 16px 40px; }
   .tests button { margin:4px; padding:8px 12px; font-size:14px; }
   p { color:#aaa; font-size:14px; }
 </style>
 <!-- בדף האמיתי: אותה שורה, עם כתובת השרת של העוזר ומספר התא -->
-<script src="../app/web/taltech-help.js" data-assistant="http://localhost:8000/" data-cell="4" data-place="#toolbar"></script>
+<script src="../app/web/taltech-help.js" data-assistant="http://localhost:8000/" data-cell="4" data-place="#navbar"></script>
 </head>
 <body>
-<div class="bar" id="toolbar"><b>דמו של סרגל הכלים</b></div>
+<ul id="navbar"><li class="left"><b>דמו של סרגל הכלים</b></li>
+  <li class="right"><button class="menu-item" style="background:green;color:#fff;border:0;font-weight:bold;padding:0 15px">הגדלת תצוגה</button></li></ul>
+<div id="stream-window"><div class="window-grab" id="grab">WebRTC H.264 - 1920x1080 / 952 kbps / 30 dyn.fps</div></div>
 <div class="screen">כאן היה מוצג הטלפון</div>
 <div class="tests">
   <p>הדף הזה מדמה את דף ה-PiKVM, כדי לבדוק את כפתור העזרה בלי המערכת האמיתית.
@@ -26,6 +32,8 @@
   <button onclick="console.error('net::ERR_CERT_AUTHORITY_INVALID')">בעיית תעודה</button>
   <button onclick="TalTechHelp._setVideo({fps: 4, kbps: 150, loss_pct: 8})">וידאו איטי</button>
   <button onclick="TalTechHelp._setVideo({fps: 0, kbps: 0})">וידאו קפוא</button>
+  <button onclick="grab.textContent='WebRTC H.264 - 1920x1080 / 120 kbps / 3 dyn.fps'; TalTechHelp._readNow()">שורת וידאו: 3 fps</button>
+  <button onclick="grab.textContent='No signal'; TalTechHelp._readNow()">שורת וידאו: No signal</button>
   <p>אחרי הלחיצה על "עזרה ?" נפתח חלון של העוזר. בחלון אפשר לכתוב "לא עובד" ולראות שהוא עונה לפי מה שקרה בדף.</p>
 </div>
 </body>

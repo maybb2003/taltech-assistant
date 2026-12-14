@@ -69,6 +69,8 @@ PAGE = [
     ({"events": [{"ago_s": 5, "msg": "WebSocket closed code=1006"}]}, "T040"),
     ({"events": [{"ago_s": 5, "msg": "GET https://<ip>/api/streamer 503 (Service Unavailable)"}]}, "T013"),
     ({"events": [{"ago_s": 5, "msg": "net::ERR_CERT_AUTHORITY_INVALID"}]}, "T007"),
+    ({"events": [{"ago_s": 9, "msg": "stream: no signal"}], "video": {"fps": 0, "kbps": 0}}, "T002"),
+    ({"events": [{"ago_s": 9, "msg": "inactivity popup shown"}]}, "T017"),
     ({"events": [], "video": {"fps": 4, "kbps": 150, "loss_pct": 8}}, "T031"),
     ({"events": [], "video": {"fps": 0, "kbps": 0}}, "T003"),
     ({"events": [], "video": {"fps": 30, "kbps": 950, "loss_pct": 0}}, None),

@@ -81,7 +81,7 @@ function readPage() {
   if (!page) return;
   const n = (page.events || []).length;
   const parts = [];
-  if (n) parts.push(n + ' הודעות שגיאה');
+  if (n) parts.push(n === 1 ? 'הודעת שגיאה אחת' : n + ' הודעות שגיאה');
   if (page.video) parts.push('נתוני וידאו');
   const info = add('a', 'קיבלתי מהדף שלך ' + (parts.join(' ו') || 'מידע') +
     ' (בלי שום תוכן מהמסך של הטלפון). כך אוכל להבין מהר יותר מה קרה.');

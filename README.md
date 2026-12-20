@@ -47,6 +47,8 @@ models/         (empty) the two .gguf models go here
 python/         (empty) portable Python goes here
 test/           mock model server, rule tests, speed test, help-button demo page
 start.bat  stop.bat  evaluate.bat  run_app.bat  benchmark.bat
+install_service.bat  restart_service.bat  uninstall_service.bat
+service/        keeps the assistant running as a Windows scheduled task
 INTEGRATION.md  help button for the PiKVM page
 SPEED_TEST.md   speed test instructions for a tester
 ```
@@ -129,6 +131,31 @@ powershell -ExecutionPolicy Bypass -File prepare\verify.ps1
    - **מהשרת עצמו:** `http://localhost:8000`
    - **ממחשבי הלקוח:** `http://<כתובת-השרת>:8000`. אם הדף לא נפתח, צריך לפתוח את פורט 8000 בחומת האש של ווינדוס.
 6. **עצירה:** מריצים את `stop.bat` וסוגרים את החלון הראשי.
+
+### הפעלה קבועה, כדי שהעוזר ירוץ תמיד
+
+`start.bat` מתאים לבדיקה, אבל הוא רץ רק כל עוד מישהו מחובר לשרת והחלון פתוח. כשמתנתקים מהשרת או כשהשרת מופעל מחדש, העוזר נעצר. כדי שהמשתמשים יוכלו להשתמש בו תמיד, מתקינים אותו פעם אחת כמשימה מתוזמנת של Windows:
+
+1. אם `start.bat` פתוח, סוגרים אותו (`stop.bat`).
+2. לחיצה ימנית על **`install_service.bat`**, ואז **Run as administrator**.
+
+הסקריפט עושה ארבעה דברים:
+- **רושם משימה מתוזמנת בשם `TalTech-Assistant`,** שעולה עם הפעלת Windows. היא רצה כמשתמש SYSTEM, ולכן היא לא תלויה בכך שמישהו מחובר.
+- **פותח את פורט 8000 בחומת האש של Windows.** אם מנהל הרשת מעדיף לפתוח את הפורט בעצמו, מריצים במקום זה `powershell -ExecutionPolicy Bypass -File service\install.ps1 -NoFirewall`.
+- **מפעיל את העוזר מיד,** ומחכה עד שהוא עונה.
+- **שומר על העוזר בחיים.** הסקריפט `service\supervisor.ps1` בודק כל 15 שניות ששלושת החלקים רצים: מודל השפה, מודל החיפוש והעוזר. אם אחד מהם נעצר, הוא מפעיל אותו מחדש.
+
+| מה רוצים | מה מריצים (לחיצה ימנית, ואז Run as administrator) |
+|---|---|
+| להפעיל מחדש אחרי שינוי ב-`kb.xlsx` או ב-`config.json` | `restart_service.bat` |
+| להפסיק את ההפעלה הקבועה | `uninstall_service.bat` |
+| לבדוק שהוא רץ | לפתוח את `http://localhost:8000/api/health` |
+
+- **לוגים:** בזמן ההפעלה הקבועה אין חלונות, והכול נכתב לתיקייה `logs`: `supervisor.log` (מה הופעל ומתי), `app.log`, `chat.log`, `embed.log`, וקבצי `.err.log` לשגיאות. קובץ שגדל מעבר ל-20MB נשמר בשם `.old`, ומתחילים קובץ חדש.
+- **ההגדרות** (`CHAT_THREADS`, `EMBED_THREADS` והמודלים) נקראות מתוך `start.bat`, כך שיש רק מקום אחד לשנות אותן.
+- **בזמן שההפעלה הקבועה פעילה לא מריצים גם את `start.bat`,** כי הפורטים כבר תפוסים. כדי לעבוד ידנית, מריצים קודם `uninstall_service.bat`.
+- **לפני שמתקינים למשתמשים:** משנים ב-`config.json` את `"show_details"` ל-`false`, ומריצים `restart_service.bat`.
+- **אם מדיניות הארגון חוסמת הרצת סקריפטים של PowerShell** (`ExecutionPolicy`) או משימות מתוזמנות, צריך אישור של מנהל המערכת.
 
 **ביצועים שנמדדו על מעבד בלבד** (`benchmark.bat`, מחשב פיתוח עם 22 ליבות לוגיות, דצמבר 2026):
 - **תשובה עם משפט פתיחה של מודל השפה:** כ-1.8 שניות בחציון, ועד 2.9 שניות ב-90% מהמקרים.
@@ -282,6 +309,7 @@ powershell -ExecutionPolicy Bypass -File prepare\verify.ps1
 3. **תקלות אמיתיות של המערכת** נכנסות ל-`data/kb.xlsx` בלבד, ולא ל-`kb.sample.xlsx`, כי הריפו ציבורי.
 4. **בהתקנה בשרת:**
    - `"show_details": false`, כדי שהמשתמשים לא יראו ציונים ומקורות.
+   - הפעלה קבועה עם `install_service.bat`, כדי שהעוזר ירוץ גם בלי שמישהו מחובר לשרת.
    - הרצה של `evaluate.bat` על השרת עצמו, וקביעת הסף לפי התוצאה.
    - בדיקה של זמן התגובה כשמערכת טל-טק עובדת במקביל (`benchmark.bat`).
 5. **כפתור "עזרה" בדף הטלפון:** רק אחרי אישור של קצין הביטחון, ובהתחלה בתא אחד. ראו שלב ד.
@@ -375,7 +403,8 @@ bash start_mac.sh
 | `app/web/taltech-help.js` | כפתור "עזרה" לדף ה-PiKVM: אוסף שגיאות ונתוני וידאו ופותח את העוזר (ראו `INTEGRATION.md`) |
 | `test/pikvm_demo.html` | דף מדומה לבדיקת כפתור העזרה |
 | `app/vendor/` | ספריית openpyxl לקריאת אקסל, מצורפת כי בשרת אין אינטרנט. אין לערוך אותה. |
-| `start.bat` | מפעיל את שני המודלים ואת העוזר |
+| `start.bat` | מפעיל את שני המודלים ואת העוזר, בחלונות (לבדיקה ולפיתוח) |
+| `install_service.bat`, `restart_service.bat`, `uninstall_service.bat`, `service/` | הפעלה קבועה על השרת, כמשימה מתוזמנת של Windows (ראו שלב ג) |
 | `run_app.bat` | מפעיל מחדש רק את העוזר, בלי המודלים (לפיתוח) |
 | `benchmark.bat`, `test/benchmark.py` | בדיקת מהירות על השרת. הוראות מלאות לבודק נמצאות ב-`SPEED_TEST.md` |
 | `start_mac.sh`, `stop_mac.sh` | הפעלה ועצירה לפיתוח על מק או לינוקס |

@@ -37,7 +37,7 @@
 
 **שלבים, על PiKVM של תא אחד:**
 1. מתחברים ב-SSH ומריצים `rw`.
-2. מעתיקים את `taltech-help.js` לתיקייה `/usr/share/kvmd/web/share/js/`. זו התיקייה שממנה הדף כבר טוען את הקבצים שלו (`../share/…`).
+2. מעתיקים את `taltech-help.js` לתיקייה `share/js` שליד התיקייה של הדף. הדף טוען ממנה את הקבצים שלו (`../share/…`), ובהתקנה רגילה של PiKVM זו `/usr/share/kvmd/web/share/js/`. כדי לוודא: `grep -rl "התנתק מהמערכת" /usr/share/kvmd/web/` מראה איפה הדף, ו-`ls` על `share/js` מראה שהתיקייה קיימת.
 3. בקובץ של הדף, מיד אחרי `</style>` ולפני ה-`<script>` הראשון, מוסיפים:
    ```html
    <script src="../share/js/taltech-help.js" data-assistant="http://שם-שרת-העוזר:8000/" data-place="#navbar"></script>

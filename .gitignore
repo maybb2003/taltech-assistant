@@ -11,6 +11,11 @@ data/kb.xlsx
 data/index.json
 data/questions_log.csv
 data/evaluation.csv
+data/benchmark_*
+
+# Settings of one installation (see README) and update packages
+app/config.local.json
+TalTech-update-*.zip
 
 __pycache__/
 *.pyc

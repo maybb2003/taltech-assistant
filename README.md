@@ -48,6 +48,7 @@ python/         (empty) portable Python goes here
 test/           mock model server, rule tests, speed test, help-button demo page
 start.bat  stop.bat  evaluate.bat  run_app.bat  benchmark.bat
 install_service.bat  restart_service.bat  uninstall_service.bat
+make_update.bat   builds a small update package (no models) for the closed network
 service/        keeps the assistant running as a Windows scheduled task
 INTEGRATION.md  help button for the PiKVM page
 SPEED_TEST.md   speed test instructions for a tester
@@ -154,7 +155,7 @@ powershell -ExecutionPolicy Bypass -File prepare\verify.ps1
 - **לוגים:** בזמן ההפעלה הקבועה אין חלונות, והכול נכתב לתיקייה `logs`: `supervisor.log` (מה הופעל ומתי), `app.log`, `chat.log`, `embed.log`, וקבצי `.err.log` לשגיאות. קובץ שגדל מעבר ל-20MB נשמר בשם `.old`, ומתחילים קובץ חדש.
 - **ההגדרות** (`CHAT_THREADS`, `EMBED_THREADS` והמודלים) נקראות מתוך `start.bat`, כך שיש רק מקום אחד לשנות אותן.
 - **בזמן שההפעלה הקבועה פעילה לא מריצים גם את `start.bat`,** כי הפורטים כבר תפוסים. כדי לעבוד ידנית, מריצים קודם `uninstall_service.bat`.
-- **לפני שמתקינים למשתמשים:** משנים ב-`config.json` את `"show_details"` ל-`false`, ומריצים `restart_service.bat`.
+- **לפני שמתקינים למשתמשים:** יוצרים את הקובץ `app\config.local.json` עם `{"show_details": false}` (ראו "הגדרות של השרת" למטה), ומריצים `restart_service.bat`.
 - **אם מדיניות הארגון חוסמת הרצת סקריפטים של PowerShell** (`ExecutionPolicy`) או משימות מתוזמנות, צריך אישור של מנהל המערכת.
 
 **ביצועים שנמדדו על מעבד בלבד** (`benchmark.bat`, מחשב פיתוח עם 22 ליבות לוגיות, דצמבר 2026):
@@ -248,6 +249,50 @@ powershell -ExecutionPolicy Bypass -File prepare\verify.ps1
 - **עדכון של PiKVM עלול לדרוס את קובץ הדף.** אחרי עדכון בודקים שהשורה עדיין שם.
 - **דפוסי השגיאות האמיתיים** (גיליון "דפוסי לוג") נאספים ב-F12 כשתקלה קורית, ונכנסים רק ל-`kb.xlsx` ברשת הפנימית.
 
+## עדכון הקוד ברשת הפנימית, בלי להעביר שוב את המודלים
+
+המודלים, llama.cpp ופייתון שוקלים יחד כ-3.5 ג'יגה, והם כמעט אף פעם לא משתנים. לכן, אחרי שההתקנה הראשונה כבר נמצאת על השרת, מעבירים רק **חבילת עדכון** קטנה, של כמה מגה בלבד.
+
+### במחשב עם האינטרנט
+
+1. `git pull`.
+2. לחיצה כפולה על **`make_update.bat`**.
+   - הסקריפט מעדכן קודם את `MANIFEST-SHA256.txt`, ואז יוצר ליד תיקיית הפרויקט (לא בתוכה) קובץ בשם `TalTech-update-<תאריך>.zip`.
+3. מעלים לדרייב **רק את קובץ ה-zip**, ומעבירים אותו לרשת הפנימית בערוץ המאושר.
+
+**מה לא נכנס לחבילה:**
+- המודלים, llama.cpp ופייתון.
+- התיקייה `.git` והלוגים.
+- הקבצים ששייכים להתקנה מסוימת: המאגר האמיתי `data\kb.xlsx`, האינדקס, יומן השאלות, תוצאות בדיקות המהירות, וההגדרות המקומיות `app\config.local.json`.
+
+לכן החבילה לא דורסת שום דבר שהשרת כבר שמר אצלו.
+
+### על השרת
+
+1. מחלצים את ה-zip **לתוך** `C:\TalTech-Assistant`. כש-Windows שואל על קבצים קיימים, בוחרים "החלף" (Replace).
+2. `powershell -ExecutionPolicy Bypass -File prepare\verify.ps1`. צריך להופיע OK. הבדיקה כוללת גם את המודלים שכבר נמצאים על השרת.
+3. `restart_service.bat` (כמנהל). אם ההפעלה הקבועה לא מותקנת: `stop.bat` ואז `start.bat`.
+4. **אם `app\web\taltech-help.js` השתנה בעדכון,** מעתיקים אותו מחדש לכל התאים (שלב ד).
+
+### הגדרות של השרת: `app\config.local.json`
+
+עדכון מחליף את `app\config.json`. לכן הגדרות שאמורות להיות שונות בשרת לא נכתבות שם, אלא בקובץ נפרד, `app\config.local.json`. הקובץ הזה לא נמצא בגיט ולא בחבילת העדכון, ולכן הוא נשמר בין עדכונים. דוגמה:
+
+<div dir="ltr">
+
+```json
+{
+  "show_details": false,
+  "threshold": 0.7
+}
+```
+
+</div>
+
+- כל הגדרה שכתובה בקובץ הזה גוברת על ההגדרה ב-`config.json`. ההגדרות שלא כתובות בו נלקחות מ-`config.json` כרגיל.
+- גם הגדרה שיש בה כמה ערכים, כמו `messages`, אפשר לשנות בחלקה: כותבים רק את הערכים שרוצים לשנות.
+- אחרי שינוי בקובץ מריצים `restart_service.bat`. בחלון של העוזר, או ב-`logs\app.log`, תופיע השורה "הגדרות מקומיות נטענו".
+
 ## מאגר התקלות
 
 הקובץ `data\kb.xlsx` מכיל ארבעה גיליונות:
@@ -308,7 +353,7 @@ powershell -ExecutionPolicy Bypass -File prepare\verify.ps1
 2. **אימות המאגר:** מישהו שמכיר את המערכת עובר על כל התקלות, ובמיוחד על אלה שמסומנות "הצעה – לאימות" ועל T046, שהפתרון שלה מומצא. אחר כך מסמן "מאושר: כן", ובסוף מגדיר `"only_approved": true`.
 3. **תקלות אמיתיות של המערכת** נכנסות ל-`data/kb.xlsx` בלבד, ולא ל-`kb.sample.xlsx`, כי הריפו ציבורי.
 4. **בהתקנה בשרת:**
-   - `"show_details": false`, כדי שהמשתמשים לא יראו ציונים ומקורות.
+   - `"show_details": false` בקובץ `app\config.local.json`, כדי שהמשתמשים לא יראו ציונים ומקורות.
    - הפעלה קבועה עם `install_service.bat`, כדי שהעוזר ירוץ גם בלי שמישהו מחובר לשרת.
    - הרצה של `evaluate.bat` על השרת עצמו, וקביעת הסף לפי התוצאה.
    - בדיקה של זמן התגובה כשמערכת טל-טק עובדת במקביל (`benchmark.bat`).
@@ -329,7 +374,7 @@ powershell -ExecutionPolicy Bypass -File prepare\verify.ps1
 | `refuse_message` | – | תשובה קבועה לבקשות רגישות (פריצה, עקיפה, ריגול, סיסמאות של אחרים). הן מזוהות לפני החיפוש, כך ששום תקלה במאגר לא "מותאמת" אליהן. |
 | `combined_weight` | 0 | 0 = הציון של תקלה הוא הניסוח הכי דומה. ערך כמו 0.3 משקלל גם את התקלה כולה, כדי שניסוח קצר וכללי לא יעביר לבד שאלה לא קשורה מעל הסף. משנים רק אחרי בדיקה עם evaluate. |
 | `friendly_no_answer` | true | כשאין התאמה, דיקטה כותב תשובה קצרה ואנושית שמתייחסת למה שנכתב (בלי לתת פתרונות). אם התשובה לא עוברת בדיקת בטיחות, מוצג הנוסח הקבוע. |
-| `show_details` | true | מציג מתחת לתשובה מידע לבדיקה: ציון, מקור התקלה ו"הבנתי". **בהתקנה למשתמשים משנים ל-false.** |
+| `show_details` | true | מציג מתחת לתשובה מידע לבדיקה: ציון, מקור התקלה ו"הבנתי". **בשרת משנים ל-false, ב-`config.local.json`.** |
 | `max_tokens` | 250 | אורך תשובה מקסימלי |
 | `page_checks`, `page_wins_below` | – | זיהוי תקלות מהנתונים של דף הטלפון (כפתור "עזרה"). הסבר מלא ב-[`INTEGRATION.md`](INTEGRATION.md). |
 
@@ -409,6 +454,8 @@ bash start_mac.sh
 | `benchmark.bat`, `test/benchmark.py` | בדיקת מהירות על השרת. הוראות מלאות לבודק נמצאות ב-`SPEED_TEST.md` |
 | `start_mac.sh`, `stop_mac.sh` | הפעלה ועצירה לפיתוח על מק או לינוקס |
 | `prepare/` | הכנה במחשב עם אינטרנט ובדיקת שלמות הקבצים |
+| `make_update.bat`, `prepare/make_update.ps1` | חבילת עדכון קטנה, בלי המודלים, לרשת הפנימית |
+| `app/config.local.json` | הגדרות של התקנה מסוימת (לא בגיט ולא בחבילת העדכון) |
 | `test/mock_llama.py` | שרת דמה שמחליף את המודלים בבדיקות |
 
 ## התחלת עבודה במחשב חדש (עם אינטרנט)

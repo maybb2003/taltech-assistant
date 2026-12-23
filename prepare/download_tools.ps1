@@ -64,7 +64,9 @@ Invoke-WebRequest "https://aka.ms/vs/17/release/vc_redist.x64.exe" -OutFile prep
 # 3) Hash manifest of the bundle. Skips git's own folder and files the assistant
 #    writes while running (index, logs), which change by design.
 Write-Host "Writing SHA256 manifest..."
-$skip = '\\\.git\\|\\logs\\|\\__pycache__\\|\\data\\(index\.json|questions_log.*\.csv|evaluation\.csv)$'
+#    Also skips what belongs to one installation (real knowledge base, local settings,
+#    benchmark results) and update packages, so verify.ps1 passes after an update too.
+$skip = '\\\.git\\|\\logs\\|\\__pycache__\\|\\data\\(kb\.xlsx|index\.json|questions_log.*\.csv|evaluation\.csv|benchmark_.*)$|\\app\\config\.local\.json$|\\TalTech-update-.*\.zip$'
 Get-ChildItem -Recurse -File -Force |
     Where-Object { $_.Name -ne "MANIFEST-SHA256.txt" -and $_.FullName -notmatch $skip } |
     ForEach-Object {

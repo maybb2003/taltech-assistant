@@ -37,6 +37,14 @@ OPTIONAL_FAULT_COLS = {"steps_en": "פתרון באנגלית", "opening": "מש
 def load_config():
     with open(os.path.join(APP_DIR, "config.json"), encoding="utf-8") as f:
         cfg = json.load(f)
+    # Settings of this installation (e.g. "show_details": false on the server) live in
+    # app/config.local.json, which updates never contain, so they survive every update.
+    local = os.path.join(APP_DIR, "config.local.json")
+    if os.path.exists(local):
+        with open(local, encoding="utf-8-sig") as f:
+            for k, v in json.load(f).items():
+                cfg[k] = {**cfg[k], **v} if isinstance(v, dict) and isinstance(cfg.get(k), dict) else v
+        print("הגדרות מקומיות נטענו מ-config.local.json")
     for key in ("kb_path", "index_path", "log_path"):
         cfg[key] = os.path.join(ROOT, cfg[key])
     # The real knowledge base (data/kb.xlsx) is kept out of git.
